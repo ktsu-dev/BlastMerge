@@ -2,6 +2,11 @@
 
 Changes since v1.11.4:
 
+- ci: call the shared Update SDKs workflow instead of the inline script (#178) (matt-edmondson)
+- Regenerate package validation suppressions after Polyfill 12 [patch] (matt-edmondson)
+- Pin System.Text.Json to 10.0.16 and enable transitive pinning (#177) (matt-edmondson)
+- Escape paths in the detailed file list, Configuration Paths and Statistics [patch] (#171) (matt-edmondson)
+- Ask before an export replaces an existing file [patch] (#170) (matt-edmondson)
 - Escape the batch name and description in batch details, and the file name in the differences rule [patch] (#157) (matt-edmondson)
 - List modified lines in the colored change summary [patch] (#158) (matt-edmondson)
 - Skip .git and other version control directories in directory compare [patch] (#159) (matt-edmondson)
