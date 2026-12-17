@@ -22,8 +22,8 @@
     <PackageVersion Include="Testably.Abstractions.FileSystem.Interface" Version="10.3.0" />
   
     <!-- 1.6.11 is the floor ktsu.TextFilter 1.5.48 requires; below it the build fails with NU1605. -->
-    <PackageVersion Include="ktsu.Extensions" Version="1.6.11" />
-    <PackageVersion Include="ktsu.TextFilter" Version="1.5.48" /></ItemGroup>
+    <PackageVersion Include="ktsu.Extensions" Version="1.10.2" />
+    <PackageVersion Include="ktsu.TextFilter" Version="1.7.13" /></ItemGroup>
   <ItemGroup>
     <!-- System.Text.Json only arrives transitively here. Pinned to a patched version, which
          transitive pinning applies to every project, and ignored by KTSU0005 because no
