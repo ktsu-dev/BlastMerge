@@ -46,6 +46,9 @@ internal sealed class ScriptedConsole(TestConsole inner) : IAnsiConsole
 	/// <inheritdoc/>
 	public void Write(IRenderable renderable) => inner.Write(renderable);
 
+	/// <inheritdoc/>
+	public void WriteAnsi(Action<AnsiWriter> action) => inner.WriteAnsi(action);
+
 	/// <summary>
 	/// Queues a key press.
 	/// </summary>
