@@ -2,6 +2,8 @@
 
 Changes since v1.11.4:
 
+- ci: call the shared Update SDKs workflow instead of the inline script (#178) (matt-edmondson)
+- Regenerate package validation suppressions after Polyfill 12 [patch] (matt-edmondson)
 - Pin System.Text.Json to 10.0.16 and enable transitive pinning (#177) (matt-edmondson)
 - Escape paths in the detailed file list, Configuration Paths and Statistics [patch] (#171) (matt-edmondson)
 - Ask before an export replaces an existing file [patch] (#170) (matt-edmondson)
