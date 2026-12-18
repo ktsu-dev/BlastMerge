@@ -33,6 +33,7 @@ public class FindFilesMenuHandler(ApplicationService applicationService) : BaseM
 		if (string.IsNullOrWhiteSpace(directory))
 		{
 			ShowWarning(OperationCancelledMessage);
+			GoBack();
 			return;
 		}
 
@@ -40,6 +41,7 @@ public class FindFilesMenuHandler(ApplicationService applicationService) : BaseM
 		if (string.IsNullOrWhiteSpace(fileName))
 		{
 			ShowWarning(OperationCancelledMessage);
+			GoBack();
 			return;
 		}
 
