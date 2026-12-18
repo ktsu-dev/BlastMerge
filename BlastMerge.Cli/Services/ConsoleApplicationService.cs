@@ -27,6 +27,9 @@ public class ConsoleApplicationService : ApplicationService
 	private const string FilenameColumnName = "Filename";
 	private const string HashColumnName = "Hash";
 
+	// Whether StartInteractiveMode is running, so warnings wait for a key before the next menu clears them (#182)
+	private bool isInteractive;
+
 	// Menu display text to command mappings
 	private static readonly Dictionary<string, MenuChoice> MainMenuChoices = new()
 	{
@@ -55,19 +58,36 @@ public class ConsoleApplicationService : ApplicationService
 		List<string> filePaths = DiscoverFiles(directory, fileName);
 		if (filePaths.Count == 0)
 		{
-			UIHelper.ShowWarning("No files found matching the pattern.");
+			ShowNothingToCompare("No files found matching the pattern.");
 			return;
 		}
 
 		IReadOnlyDictionary<string, IReadOnlyCollection<string>> fileGroups = CompareFiles(directory, fileName);
 		if (fileGroups.Count == 0)
 		{
-			UIHelper.ShowWarning("No files to compare.");
+			ShowNothingToCompare("No files to compare.");
 			return;
 		}
 
 		ShowFileGroupSummaryTable(fileGroups, directory, filePaths.Count);
 		ExecuteUserSelectedAction(fileGroups);
+	}
+
+	/// <summary>
+	/// Reports that <see cref="ProcessFiles"/> found nothing to compare. In interactive mode the next
+	/// menu clears the screen, so the warning waits for a key there; a command-line run never waits.
+	/// </summary>
+	/// <param name="message">The warning to show.</param>
+	private void ShowNothingToCompare(string message)
+	{
+		if (isInteractive)
+		{
+			UIHelper.ShowWarningAndWait(message);
+		}
+		else
+		{
+			UIHelper.ShowWarning(message);
+		}
 	}
 
 	/// <summary>
@@ -534,6 +554,22 @@ public class ConsoleApplicationService : ApplicationService
 	/// Starts the interactive mode with a comprehensive TUI menu system.
 	/// </summary>
 	public override void StartInteractiveMode()
+	{
+		isInteractive = true;
+		try
+		{
+			RunInteractiveMode();
+		}
+		finally
+		{
+			isInteractive = false;
+		}
+	}
+
+	/// <summary>
+	/// Runs the interactive menu loop until the user exits.
+	/// </summary>
+	private void RunInteractiveMode()
 	{
 		while (true)
 		{

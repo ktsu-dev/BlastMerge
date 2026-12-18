@@ -19,6 +19,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 [DoNotParallelize]
 public class ConsoleApplicationServiceTests : ConsoleTestBase
 {
+	private const int MainMenuCompareFiles = 1;
 	private const int MainMenuBatchOperations = 3;
 	private const int MainMenuRunRecentBatch = 4;
 	private const int MainMenuHelp = 6;
@@ -642,6 +643,33 @@ public class ConsoleApplicationServiceTests : ConsoleTestBase
 
 		StringAssert.Contains(Output, "Main Menu");
 		Assert.AreEqual(0, NavigationHistory.Count);
+	}
+
+	/// <summary>
+	/// "Compare Files in Directory" with a pattern that matches nothing waits for a key before the
+	/// Compare Files menu is redrawn, so the warning can be read.
+	/// </summary>
+	[TestMethod]
+	public void StartInteractiveMode_CompareFilesInDirectoryWithNoMatches_WaitsBeforeRedrawingTheMenu()
+	{
+		WriteFile("other.md", "content");
+		SelectIndex(MainMenuCompareFiles);
+		SelectIndex(0);
+		Input.PushTextWithEnter(TempDirectory);
+		Input.PushTextWithEnter("*.txt");
+		PressAnyKey();
+		SelectIndex(3);
+		SelectIndex(MainMenuExit);
+
+		service.StartInteractiveMode();
+
+		int warning = Output.IndexOf("No files found matching the pattern.", StringComparison.Ordinal);
+		Assert.IsGreaterThanOrEqualTo(0, warning, Output);
+		int prompt = Output.IndexOf("Press any key", warning, StringComparison.Ordinal);
+		int redraw = Output.IndexOf("Select comparison type", warning, StringComparison.Ordinal);
+		Assert.IsGreaterThan(warning, prompt, Output);
+		Assert.IsGreaterThan(prompt, redraw, Output);
+		Assert.AreEqual(1, NavigationHistory.Count);
 	}
 
 	/// <summary>
