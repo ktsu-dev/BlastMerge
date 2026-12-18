@@ -1,12 +1,12 @@
-## v1.11.6 (patch)
+## v1.11.7 (patch)
 
-Changes since v1.11.5:
+Changes since v1.11.6:
 
-- Move TestableIO.System.IO.Abstractions to 23.0.0 with its helpers [patch] (matt-edmondson)
-- Merge main into dependabot/nuget/multi-4a8582e61e (matt-edmondson)
-- Move TestableIO to 23.0.0 for AppDataStorage 1.19.3 [patch] (matt-edmondson)
-- Merge main into dependabot/nuget/BlastMerge/ktsu-440573efe3 (matt-edmondson)
-- Move TestingHelpers and Wrappers to 23.0.0 with Abstractions [patch] (matt-edmondson)
-- Merge main into dependabot/nuget/TestableIO.System.IO.Abstractions-23.0.0 (matt-edmondson)
-- Merge main into dependabot/nuget/BlastMerge/ktsu-440573efe3 (Claude)
+- Return to the main menu when Find Files or Run Iterative Merge is cancelled [patch] (Claude)
+- Merge main into dependabot/nuget/Spectre.Console.Testing-0.57.2 (Claude)
+- Merge main into dependabot/nuget/Spectre.Console-0.57.2 (Claude)
+- Move Spectre.Console to 0.57.2 with Testing and reference its Ansi package [patch] (matt-edmondson)
+- Merge main into dependabot/nuget/Spectre.Console.Testing-0.57.2 (matt-edmondson)
+- Reference Spectre.Console.Ansi and move Testing to 0.57.2 [patch] (matt-edmondson)
+- Merge main into dependabot/nuget/Spectre.Console-0.57.2 (matt-edmondson)
 
