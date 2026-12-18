@@ -31,6 +31,7 @@ public class IterativeMergeMenuHandler(ApplicationService applicationService) : 
 		if (string.IsNullOrWhiteSpace(directory))
 		{
 			ShowWarning(OperationCancelledMessage);
+			GoBack();
 			return;
 		}
 
@@ -38,6 +39,7 @@ public class IterativeMergeMenuHandler(ApplicationService applicationService) : 
 		if (string.IsNullOrWhiteSpace(fileName))
 		{
 			ShowWarning(OperationCancelledMessage);
+			GoBack();
 			return;
 		}
 

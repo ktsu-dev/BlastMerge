@@ -19,7 +19,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 [DoNotParallelize]
 public class ConsoleApplicationServiceTests : ConsoleTestBase
 {
+	private const int MainMenuFindFiles = 0;
 	private const int MainMenuCompareFiles = 1;
+	private const int MainMenuIterativeMerge = 2;
 	private const int MainMenuBatchOperations = 3;
 	private const int MainMenuRunRecentBatch = 4;
 	private const int MainMenuHelp = 6;
@@ -643,6 +645,87 @@ public class ConsoleApplicationServiceTests : ConsoleTestBase
 
 		StringAssert.Contains(Output, "Main Menu");
 		Assert.AreEqual(0, NavigationHistory.Count);
+	}
+
+	/// <summary>
+	/// Cancelling Find Files with an empty directory returns to the main menu instead of asking again.
+	/// </summary>
+	[TestMethod]
+	public void StartInteractiveMode_FindFilesCancelledAtDirectory_ReturnsToMainMenu()
+	{
+		SelectIndex(MainMenuFindFiles);
+		Input.PushKey(ConsoleKey.Enter);
+		SelectIndex(MainMenuExit);
+
+		service.StartInteractiveMode();
+
+		Assert.AreEqual(1, CountOccurrences(Output, "Find & Process Files"), Output);
+		Assert.AreEqual(1, NavigationHistory.Count);
+		Assert.AreEqual("Main Menu", NavigationHistory.Peek());
+	}
+
+	/// <summary>
+	/// Cancelling Find Files with an empty pattern returns to the main menu instead of asking again.
+	/// </summary>
+	[TestMethod]
+	public void StartInteractiveMode_FindFilesCancelledAtPattern_ReturnsToMainMenu()
+	{
+		SelectIndex(MainMenuFindFiles);
+		Input.PushTextWithEnter(TempDirectory);
+		Input.PushKey(ConsoleKey.Enter);
+		SelectIndex(MainMenuExit);
+
+		service.StartInteractiveMode();
+
+		Assert.AreEqual(1, CountOccurrences(Output, "Find & Process Files"), Output);
+		Assert.AreEqual(1, NavigationHistory.Count);
+		Assert.AreEqual("Main Menu", NavigationHistory.Peek());
+	}
+
+	/// <summary>
+	/// Cancelling Run Iterative Merge with an empty directory returns to the main menu instead of asking again.
+	/// </summary>
+	[TestMethod]
+	public void StartInteractiveMode_IterativeMergeCancelledAtDirectory_ReturnsToMainMenu()
+	{
+		SelectIndex(MainMenuIterativeMerge);
+		Input.PushKey(ConsoleKey.Enter);
+		SelectIndex(MainMenuExit);
+
+		service.StartInteractiveMode();
+
+		Assert.AreEqual(1, CountOccurrences(Output, "Run Iterative Merge"), Output);
+		Assert.AreEqual(1, NavigationHistory.Count);
+		Assert.AreEqual("Main Menu", NavigationHistory.Peek());
+	}
+
+	/// <summary>
+	/// Cancelling Run Iterative Merge with an empty pattern returns to the main menu instead of asking again.
+	/// </summary>
+	[TestMethod]
+	public void StartInteractiveMode_IterativeMergeCancelledAtPattern_ReturnsToMainMenu()
+	{
+		SelectIndex(MainMenuIterativeMerge);
+		Input.PushTextWithEnter(TempDirectory);
+		Input.PushKey(ConsoleKey.Enter);
+		SelectIndex(MainMenuExit);
+
+		service.StartInteractiveMode();
+
+		Assert.AreEqual(1, CountOccurrences(Output, "Run Iterative Merge"), Output);
+		Assert.AreEqual(1, NavigationHistory.Count);
+		Assert.AreEqual("Main Menu", NavigationHistory.Peek());
+	}
+
+	private static int CountOccurrences(string text, string value)
+	{
+		int count = 0;
+		for (int index = text.IndexOf(value, StringComparison.Ordinal); index >= 0; index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+		{
+			count++;
+		}
+
+		return count;
 	}
 
 	/// <summary>
