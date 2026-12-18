@@ -219,9 +219,11 @@ public class ComparisonOperationsServiceTests : ConsoleTestBase
 	{
 		Input.PushTextWithEnter(Path.Join(TempDirectory, "missing"));
 
+		PressAnyKey();
 		ComparisonOperationsService.HandleCompareTwoDirectories();
 
 		StringAssert.Contains(Output, "First directory does not exist!");
+		AssertWaitsAfter("First directory does not exist!");
 		Assert.DoesNotContain("second directory", Output);
 	}
 
@@ -249,9 +251,11 @@ public class ComparisonOperationsServiceTests : ConsoleTestBase
 		Input.PushTextWithEnter(left);
 		Input.PushTextWithEnter(Path.Join(TempDirectory, "missing"));
 
+		PressAnyKey();
 		ComparisonOperationsService.HandleCompareTwoDirectories();
 
 		StringAssert.Contains(Output, "Second directory does not exist!");
+		AssertWaitsAfter("Second directory does not exist!");
 		Assert.DoesNotContain("file pattern", Output);
 	}
 
@@ -310,9 +314,11 @@ public class ComparisonOperationsServiceTests : ConsoleTestBase
 	{
 		Input.PushTextWithEnter(Path.Join(TempDirectory, "missing.txt"));
 
+		PressAnyKey();
 		ComparisonOperationsService.HandleCompareTwoSpecificFiles();
 
 		StringAssert.Contains(Output, "First file does not exist!");
+		AssertWaitsAfter("First file does not exist!");
 		Assert.DoesNotContain("second file", Output);
 	}
 
@@ -340,8 +346,22 @@ public class ComparisonOperationsServiceTests : ConsoleTestBase
 		Input.PushTextWithEnter(Path.Join(left, "same.txt"));
 		Input.PushTextWithEnter(Path.Join(TempDirectory, "missing.txt"));
 
+		PressAnyKey();
 		ComparisonOperationsService.HandleCompareTwoSpecificFiles();
 
 		StringAssert.Contains(Output, "Second file does not exist!");
+		AssertWaitsAfter("Second file does not exist!");
+	}
+
+	/// <summary>
+	/// Asserts that a key press is asked for after <paramref name="message"/>, so the message is not
+	/// cleared from the screen before it can be read.
+	/// </summary>
+	/// <param name="message">The message that must stay on screen.</param>
+	private void AssertWaitsAfter(string message)
+	{
+		int messageIndex = Output.IndexOf(message, StringComparison.Ordinal);
+		Assert.IsGreaterThanOrEqualTo(0, messageIndex, Output);
+		Assert.IsGreaterThan(messageIndex, Output.IndexOf("Press any key", messageIndex, StringComparison.Ordinal), Output);
 	}
 }

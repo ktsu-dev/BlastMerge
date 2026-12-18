@@ -45,7 +45,7 @@ public static class ComparisonOperationsService
 
 		if (!Directory.Exists(dir1))
 		{
-			UIHelper.ShowError("Error: First directory does not exist!");
+			UIHelper.ShowErrorAndWait("Error: First directory does not exist!");
 			return;
 		}
 
@@ -58,7 +58,7 @@ public static class ComparisonOperationsService
 
 		if (!Directory.Exists(dir2))
 		{
-			UIHelper.ShowError("Error: Second directory does not exist!");
+			UIHelper.ShowErrorAndWait("Error: Second directory does not exist!");
 			return;
 		}
 
@@ -86,7 +86,7 @@ public static class ComparisonOperationsService
 
 		if (!File.Exists(file1))
 		{
-			UIHelper.ShowError("Error: First file does not exist!");
+			UIHelper.ShowErrorAndWait("Error: First file does not exist!");
 			return;
 		}
 
@@ -99,7 +99,7 @@ public static class ComparisonOperationsService
 
 		if (!File.Exists(file2))
 		{
-			UIHelper.ShowError("Error: Second file does not exist!");
+			UIHelper.ShowErrorAndWait("Error: Second file does not exist!");
 			return;
 		}
 
