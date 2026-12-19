@@ -57,7 +57,9 @@ public static class FileComparisonDisplayService
 		{
 			IReadOnlyCollection<LineDifference> differences = FileDiffer.FindDifferences(file1, file2);
 
-			if (differences.Count == 0)
+			// Identical means byte-identical, as it does to hashing and merging. A CRLF file and its
+			// LF copy differ in no line, but they are still two versions.
+			if (differences.Count == 0 && DiffPlexDiffer.AreFilesIdentical(file1, file2))
 			{
 				UIHelper.ShowSuccess("✅ Files are identical!");
 			}
@@ -149,7 +151,7 @@ public static class FileComparisonDisplayService
 
 			if (differences.Count == 0)
 			{
-				UIHelper.ShowSuccess("Files are identical!");
+				ShowNoChangedLines(file1, file2);
 				return;
 			}
 
@@ -170,6 +172,26 @@ public static class FileComparisonDisplayService
 				AnsiConsole.MarkupLine(FormatChangeSummaryLine(difference));
 			}
 		});
+	}
+
+	/// <summary>
+	/// Reports two files in which no line differs: identical when their bytes are, and otherwise
+	/// how they differ, for example in line endings.
+	/// </summary>
+	/// <param name="file1">First file path.</param>
+	/// <param name="file2">Second file path.</param>
+	private static void ShowNoChangedLines(string file1, string file2)
+	{
+		string? difference = DiffPlexDiffer.DescribeDifferenceWithoutChangedLines(file1, file2);
+
+		if (difference is null)
+		{
+			UIHelper.ShowSuccess("Files are identical!");
+		}
+		else
+		{
+			UIHelper.ShowWarning(difference);
+		}
 	}
 
 	/// <summary>
@@ -235,7 +257,7 @@ public static class FileComparisonDisplayService
 
 			if (!diffResult.DiffBlocks.Any())
 			{
-				UIHelper.ShowSuccess("Files are identical!");
+				ShowNoChangedLines(file1, file2);
 				return;
 			}
 
