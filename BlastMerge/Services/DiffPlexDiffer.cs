@@ -9,6 +9,7 @@ using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using DiffPlex;
+using DiffPlex.Chunkers;
 using DiffPlex.DiffBuilder;
 using DiffPlex.DiffBuilder.Model;
 using DiffPlex.Model;
@@ -21,7 +22,6 @@ public static class DiffPlexDiffer
 {
 	private static readonly Differ Differ = new();
 	private static readonly InlineDiffBuilder InlineDiffBuilder = new(Differ);
-	private static readonly SideBySideDiffBuilder SideBySideDiffBuilder = new(Differ);
 	private const string FilesNotFoundMessage = "One or both files do not exist";
 	private const string NoNewlineAtEndOfFile = "\\ No newline at end of file";
 
@@ -103,8 +103,88 @@ public static class DiffPlexDiffer
 
 		(string content1, string content2) = ReadComparableContent(file1, file2);
 
-		return DiffPlexHelper.CreateLineDiffsFromContent(content1, content2);
+		return CreateTerminatedLineDiffs(content1, content2);
 	}
+
+	/// <summary>
+	/// Describes how two files differ when no line of theirs does: in line endings, or in encoding
+	/// or byte order mark
+	/// </summary>
+	/// <param name="file1">Path to the first file</param>
+	/// <param name="file2">Path to the second file</param>
+	/// <returns>
+	/// A single line explaining the difference, or <see langword="null"/> when the files are
+	/// identical or at least one of their lines differs
+	/// </returns>
+	/// <remarks>
+	/// The line diffs compare each line's text and whether it is terminated, not the style of its
+	/// terminator, so a CRLF file and its LF copy differ in no line although their bytes differ.
+	/// A view that finds no changed line uses this to say so, rather than calling the files identical.
+	/// </remarks>
+	/// <exception cref="ArgumentNullException">Thrown when file1 or file2 is null</exception>
+	/// <exception cref="FileNotFoundException">Thrown when one or both files do not exist</exception>
+	public static string? DescribeDifferenceWithoutChangedLines(string file1, string file2)
+	{
+		Ensure.NotNull(file1);
+		Ensure.NotNull(file2);
+
+		IFileSystem fileSystem = FileSystemProvider.Current;
+
+		if (!fileSystem.File.Exists(file1) || !fileSystem.File.Exists(file2))
+		{
+			throw new FileNotFoundException(FilesNotFoundMessage);
+		}
+
+		if (AreFilesIdentical(file1, file2, fileSystem))
+		{
+			return null;
+		}
+
+		(string content1, string content2) = ReadComparableContent(file1, file2);
+
+		return CreateTerminatedLineDiffs(content1, content2).DiffBlocks.Count == 0
+			? DescribeContentDifferenceWithoutChangedLines(content1, content2)
+			: null;
+	}
+
+	/// <summary>
+	/// Describes a difference between two contents that is in no line's text or termination
+	/// </summary>
+	/// <param name="content1">Content of the first file</param>
+	/// <param name="content2">Content of the second file</param>
+	/// <returns>A single line explaining the difference</returns>
+	private static string DescribeContentDifferenceWithoutChangedLines(string content1, string content2) =>
+		content1 == content2
+			? "Files differ only in encoding or byte order mark"
+			: DescribeLineEndingDifference(content1, content2);
+
+	/// <summary>
+	/// Diffs two contents line by line, comparing each line together with whether it is terminated
+	/// </summary>
+	/// <param name="content1">Content of the first file</param>
+	/// <param name="content2">Content of the second file</param>
+	/// <returns>The diff, with each piece's terminator removed</returns>
+	/// <remarks>
+	/// A last line that gains or loses its final newline is a changed line, and no empty piece is
+	/// reported after a final line ending, so no line past the end of either file is shown.
+	/// </remarks>
+	private static DiffResult CreateTerminatedLineDiffs(string content1, string content2)
+	{
+		DiffResult diff = Differ.CreateDiffs(content1, content2, ignoreWhiteSpace: false, ignoreCase: false, TerminatedLineChunker.Instance);
+
+		return new DiffResult(
+			[.. diff.PiecesOld.Select(StripTerminator)],
+			[.. diff.PiecesNew.Select(StripTerminator)],
+			[.. diff.DiffBlocks]);
+	}
+
+	/// <summary>
+	/// Removes the "\n" that <see cref="TerminatedLineChunker"/> leaves on a terminated line
+	/// </summary>
+	/// <param name="line">The line</param>
+	/// <returns>The line without its terminator</returns>
+	private static string StripTerminator(string line) =>
+		line.EndsWith('\n') ? line[..^1] : line;
 
 	/// <summary>
 	/// Generates a unified diff between two files
@@ -462,12 +542,16 @@ public static class DiffPlexDiffer
 
 		(string content1, string content2) = ReadComparableContent(file1, file2);
 
-		DiffPaneModel diff = InlineDiffBuilder.BuildDiffModel(content1, content2, ignoreWhitespace: false);
+		// Lines are compared with whether they are terminated, as in the unified diff, so a missing
+		// final newline is a changed last line and no blank line is shown past the end of the file.
+		DiffPaneModel diff = InlineDiffBuilder.BuildDiffModel(content1, content2, ignoreWhitespace: false, ignoreCase: false, TerminatedLineChunker.Instance);
 		Collection<ColoredDiffLine> result =
 		[
 			new($"--- {file1}", DiffColor.FileHeader),
 			new($"+++ {file2}", DiffColor.FileHeader)
 		];
+
+		bool anyChange = false;
 
 		foreach (DiffPiece? line in diff.Lines)
 		{
@@ -491,7 +575,27 @@ public static class DiffPlexDiffer
 				_ => " "
 			};
 
-			result.Add(new ColoredDiffLine($"{prefix}{line.Text}", color));
+			string text = line.Text ?? string.Empty;
+			bool isTerminated = text.EndsWith('\n');
+			result.Add(new ColoredDiffLine($"{prefix}{(isTerminated ? text[..^1] : text)}", color));
+
+			if (color != DiffColor.Default)
+			{
+				anyChange = true;
+
+				if (!isTerminated)
+				{
+					// The changed line is the last one and has no final newline, which is all that
+					// tells it apart from a terminated line with the same text
+					result.Add(new ColoredDiffLine(NoNewlineAtEndOfFile, color));
+				}
+			}
+		}
+
+		if (!anyChange && !AreFilesIdentical(file1, file2, fileSystem))
+		{
+			// The bytes differ but no line does, so say how rather than show an unchanged file
+			result.Add(new ColoredDiffLine(DescribeContentDifferenceWithoutChangedLines(content1, content2), DiffColor.ChunkHeader));
 		}
 
 		return result;
@@ -523,7 +627,9 @@ public static class DiffPlexDiffer
 		// to share its line number, reporting unrelated lines as a modification. Blocks arrive in
 		// file order, so the result does too. Whitespace is significant, as it is everywhere else
 		// a file is compared.
-		DiffResult diff = Differ.Instance.CreateLineDiffs(content1, content2, ignoreWhitespace: false, ignoreCase: false);
+		// Lines are compared with whether they are terminated, so a missing final newline is a
+		// change to the last line rather than a deleted empty line past the end of the file.
+		DiffResult diff = CreateTerminatedLineDiffs(content1, content2);
 		List<LineDifference> differences = [];
 
 		foreach (DiffPlex.Model.DiffBlock block in diff.DiffBlocks)
@@ -573,7 +679,32 @@ public static class DiffPlexDiffer
 
 		(string content1, string content2) = ReadComparableContent(file1, file2);
 
-		return SideBySideDiffBuilder.BuildDiffModel(content1, content2, ignoreWhitespace: false);
+		// Lines are compared with whether they are terminated, as in every other diff view
+		SideBySideDiffModel model = SideBySideDiffBuilder.Diff(Differ, content1, content2, ignoreWhiteSpace: false, ignoreCase: false, TerminatedLineChunker.Instance, WordChunker.Instance);
+		StripTerminators(model.OldText.Lines);
+		StripTerminators(model.NewText.Lines);
+
+		return model;
+	}
+
+	/// <summary>
+	/// Removes the terminator <see cref="TerminatedLineChunker"/> leaves on each line of a diff pane
+	/// </summary>
+	/// <param name="lines">The lines of the pane</param>
+	private static void StripTerminators(List<DiffPiece> lines)
+	{
+		foreach (DiffPiece line in lines)
+		{
+			if (line.Text is not null)
+			{
+				line.Text = StripTerminator(line.Text);
+			}
+
+			if (line.SubPieces.Count > 0 && line.SubPieces[^1].Text is { } lastText && lastText.EndsWith('\n'))
+			{
+				line.SubPieces[^1].Text = StripTerminator(lastText);
+			}
+		}
 	}
 
 	/// <summary>
