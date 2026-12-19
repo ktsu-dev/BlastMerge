@@ -555,25 +555,7 @@ public static class DiffPlexDiffer
 
 		foreach (DiffPiece? line in diff.Lines)
 		{
-			DiffColor color = line.Type switch
-			{
-				ChangeType.Deleted => DiffColor.Deletion,
-				ChangeType.Inserted => DiffColor.Addition,
-				ChangeType.Modified => DiffColor.ChunkHeader,
-				ChangeType.Unchanged => DiffColor.Default,
-				ChangeType.Imaginary => DiffColor.Default,
-				_ => DiffColor.Default
-			};
-
-			string prefix = line.Type switch
-			{
-				ChangeType.Deleted => "-",
-				ChangeType.Inserted => "+",
-				ChangeType.Modified => "~",
-				ChangeType.Unchanged => " ",
-				ChangeType.Imaginary => " ",
-				_ => " "
-			};
+			(string prefix, DiffColor color) = DescribeChange(line.Type);
 
 			string text = line.Text ?? string.Empty;
 			bool isTerminated = text.EndsWith('\n');
@@ -600,6 +582,21 @@ public static class DiffPlexDiffer
 
 		return result;
 	}
+
+	/// <summary>
+	/// Gets the marker and color a colored diff shows for a kind of change
+	/// </summary>
+	/// <param name="type">The kind of change</param>
+	/// <returns>The line's prefix and color</returns>
+	private static (string Prefix, DiffColor Color) DescribeChange(ChangeType type) => type switch
+	{
+		ChangeType.Deleted => ("-", DiffColor.Deletion),
+		ChangeType.Inserted => ("+", DiffColor.Addition),
+		ChangeType.Modified => ("~", DiffColor.ChunkHeader),
+		ChangeType.Unchanged => (" ", DiffColor.Default),
+		ChangeType.Imaginary => (" ", DiffColor.Default),
+		_ => (" ", DiffColor.Default)
+	};
 
 	/// <summary>
 	/// Finds differences between two files

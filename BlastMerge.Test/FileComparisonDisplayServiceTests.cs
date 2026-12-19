@@ -85,7 +85,7 @@ public class FileComparisonDisplayServiceTests : ConsoleTestBase
 		FileComparisonDisplayService.CompareTwoFiles(left, right);
 
 		Assert.DoesNotContain("identical", Output);
-		StringAssert.Contains(AfterPrompt, "Files differ only in line endings: CRLF vs LF");
+		Assert.Contains("Files differ only in line endings: CRLF vs LF", AfterPrompt);
 	}
 
 	/// <summary>
