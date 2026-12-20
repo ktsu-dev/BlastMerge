@@ -68,6 +68,27 @@ public class FileComparisonDisplayServiceTests : ConsoleTestBase
 	}
 
 	/// <summary>
+	/// A CRLF file and its LF copy are two versions to hashing and merging, so comparing them must
+	/// not call them identical, and each view says the difference is in line endings (#67).
+	/// </summary>
+	/// <param name="choice">The diff format to pick.</param>
+	[TestMethod]
+	[DataRow(ChangeSummaryChoice)]
+	[DataRow(GitStyleChoice)]
+	[DataRow(SideBySideChoice)]
+	public void CompareTwoFiles_LineEndingsOnly_ReportsLineEndingDifference(int choice)
+	{
+		string left = WriteFile("a.txt", "a\r\nb\r\n");
+		string right = WriteFile("b.txt", "a\nb\n");
+		SelectIndex(choice);
+
+		FileComparisonDisplayService.CompareTwoFiles(left, right);
+
+		Assert.DoesNotContain("identical", Output);
+		Assert.Contains("Files differ only in line endings: CRLF vs LF", AfterPrompt);
+	}
+
+	/// <summary>
 	/// Different files show the whitespace legend and the format prompt, and skipping shows no diff.
 	/// </summary>
 	[TestMethod]
