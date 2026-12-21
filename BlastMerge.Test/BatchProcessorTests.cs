@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2026 ktsu-dev contributors
+﻿// Copyright (c) 2023-2026 ktsu-dev contributors
 
 namespace ktsu.BlastMerge.Test;
 
@@ -850,6 +850,33 @@ public class BatchProcessorTests : MockFileSystemTestBase
 		Assert.IsTrue(result.Success, "Processing should succeed when all files are identical");
 		Assert.IsTrue(result.Message.Contains("All files are identical"), "Message should indicate all files are identical");
 		Assert.AreEqual(3, result.FilesFound);
+	}
+
+	[TestMethod]
+	public void ProcessSinglePattern_FilesDifferingOnlyInBom_AreMergedNotReportedIdentical()
+	{
+		// Arrange - the same text, one copy saved with a UTF-8 byte order mark as Visual Studio does
+		string testDir = CreateTestDirectory();
+		MockFileSystem.AddFile(Path.Join(testDir, "repo1", "file.txt"), new MockFileData([0xEF, 0xBB, 0xBF, (byte)'a', 10]));
+		MockFileSystem.AddFile(Path.Join(testDir, "repo2", "file.txt"), new MockFileData([(byte)'a', 10]));
+		int mergeCalls = 0;
+
+		// Act
+		PatternResult result = BatchProcessor.ProcessSinglePattern(
+			"*.txt",
+			testDir,
+			(a, b, c) =>
+			{
+				mergeCalls++;
+				return null;
+			},
+			_ => { },
+			() => true,
+			fileSystem: MockFileSystem);
+
+		// Assert - the hash grouping keeps them apart, so the batch must not call them identical
+		Assert.IsFalse(result.Message.Contains("All files are identical"), $"Files differing in their bytes were reported identical: {result.Message}");
+		Assert.AreEqual(1, mergeCalls, "The two versions should be offered for merging");
 	}
 
 	[TestMethod]

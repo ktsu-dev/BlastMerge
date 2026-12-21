@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2026 ktsu-dev contributors
+﻿// Copyright (c) 2023-2026 ktsu-dev contributors
 
 namespace ktsu.BlastMerge.Services;
 
@@ -143,20 +143,48 @@ public static class DiffPlexDiffer
 		(string content1, string content2) = ReadComparableContent(file1, file2);
 
 		return CreateTerminatedLineDiffs(content1, content2).DiffBlocks.Count == 0
-			? DescribeContentDifferenceWithoutChangedLines(content1, content2)
+			? DescribeContentDifferenceWithoutChangedLines(file1, file2, content1, content2, fileSystem)
 			: null;
 	}
 
 	/// <summary>
-	/// Describes a difference between two contents that is in no line's text or termination
+	/// Describes a difference between two files that is in no line's text or termination
 	/// </summary>
+	/// <param name="file1">Path to the first file</param>
+	/// <param name="file2">Path to the second file</param>
 	/// <param name="content1">Content of the first file</param>
 	/// <param name="content2">Content of the second file</param>
+	/// <param name="fileSystem">File system abstraction</param>
 	/// <returns>A single line explaining the difference</returns>
-	private static string DescribeContentDifferenceWithoutChangedLines(string content1, string content2) =>
+	private static string DescribeContentDifferenceWithoutChangedLines(string file1, string file2, string content1, string content2, IFileSystem fileSystem) =>
 		content1 == content2
-			? "Files differ only in encoding or byte order mark"
+			? DescribeEncodingDifference(file1, file2, fileSystem)
 			: DescribeLineEndingDifference(content1, content2);
+
+	/// <summary>
+	/// Describes a difference between two files whose decoded text is the same, so only their bytes
+	/// differ: in the UTF-8 byte order mark, or otherwise in encoding
+	/// </summary>
+	/// <param name="file1">Path to the first file</param>
+	/// <param name="file2">Path to the second file</param>
+	/// <param name="fileSystem">File system abstraction</param>
+	/// <returns>A single line explaining the difference</returns>
+	private static string DescribeEncodingDifference(string file1, string file2, IFileSystem fileSystem)
+	{
+		bool bom1 = Utf8BomDetector.HasUtf8Bom(file1, fileSystem);
+		bool bom2 = Utf8BomDetector.HasUtf8Bom(file2, fileSystem);
+
+		return bom1 == bom2
+			? "Files differ only in encoding or byte order mark"
+			: $"Files differ only in encoding: {NameUtf8Encoding(bom1)} vs {NameUtf8Encoding(bom2)}";
+	}
+
+	/// <summary>
+	/// Names a UTF-8 encoding by whether it carries the byte order mark, the way editors do
+	/// </summary>
+	/// <param name="hasBom">Whether the file starts with the UTF-8 byte order mark</param>
+	/// <returns>"UTF-8 with BOM" or "UTF-8"</returns>
+	private static string NameUtf8Encoding(bool hasBom) => hasBom ? "UTF-8 with BOM" : "UTF-8";
 
 	/// <summary>
 	/// Diffs two contents line by line, comparing each line together with whether it is terminated
@@ -208,6 +236,16 @@ public static class DiffPlexDiffer
 		}
 
 		(string content1, string content2) = ReadComparableContent(file1, file2);
+
+		if (content1 == content2 && !AreFilesIdentical(file1, file2, fileSystem))
+		{
+			// Reading as text drops a byte order mark, so files whose bytes differ only there decode to the
+			// same text. An empty diff would call them identical, although the hash grouping keeps them apart.
+			return string.Join(Environment.NewLine,
+				$"--- {file1}",
+				$"+++ {file2}",
+				DescribeEncodingDifference(file1, file2, fileSystem));
+		}
 
 		return GenerateUnifiedDiffFromContent(content1, content2, file1, file2, contextLines);
 	}
@@ -577,7 +615,7 @@ public static class DiffPlexDiffer
 		if (!anyChange && !AreFilesIdentical(file1, file2, fileSystem))
 		{
 			// The bytes differ but no line does, so say how rather than show an unchanged file
-			result.Add(new ColoredDiffLine(DescribeContentDifferenceWithoutChangedLines(content1, content2), DiffColor.ChunkHeader));
+			result.Add(new ColoredDiffLine(DescribeContentDifferenceWithoutChangedLines(file1, file2, content1, content2, fileSystem), DiffColor.ChunkHeader));
 		}
 
 		return result;

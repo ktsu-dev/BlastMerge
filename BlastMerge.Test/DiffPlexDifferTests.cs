@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2026 ktsu-dev contributors
+﻿// Copyright (c) 2023-2026 ktsu-dev contributors
 
 namespace ktsu.BlastMerge.Test;
 
@@ -495,6 +495,25 @@ public class DiffPlexDifferTests : MockFileSystemTestBase
 		Assert.IsEmpty(comparison.SameFiles);
 		Assert.HasCount(1, comparison.ModifiedFiles);
 		Assert.AreEqual(2, groupCount);
+	}
+
+	/// <summary>
+	/// Tests that files differing only in a UTF-8 byte order mark are not identical, and that the
+	/// unified diff and the no-changed-lines note say so instead of showing nothing
+	/// </summary>
+	[TestMethod]
+	public void BomOnlyDifference_IsReportedByUnifiedDiff()
+	{
+		string file1 = CreateBinaryFile("bom/1/x.txt", [0xEF, 0xBB, 0xBF, (byte)'a', 10]);
+		string file2 = CreateBinaryFile("bom/2/x.txt", [(byte)'a', 10]);
+
+		Assert.IsFalse(DiffPlexDiffer.AreFilesIdentical(file1, file2));
+		Assert.HasCount(2, FileDiffer.GroupFilesByHash([file1, file2], MockFileSystem));
+
+		const string note = "Files differ only in encoding: UTF-8 with BOM vs UTF-8";
+		Assert.AreSequenceEqual([$"--- {file1}", $"+++ {file2}", note], SplitLines(DiffPlexDiffer.GenerateUnifiedDiff(file1, file2)));
+		Assert.AreEqual("Files differ only in encoding: UTF-8 vs UTF-8 with BOM", DiffPlexDiffer.DescribeDifferenceWithoutChangedLines(file2, file1));
+		Assert.AreEqual(string.Empty, DiffPlexDiffer.GenerateUnifiedDiff(file1, file1), "A file compared with itself still has an empty diff");
 	}
 
 	/// <summary>

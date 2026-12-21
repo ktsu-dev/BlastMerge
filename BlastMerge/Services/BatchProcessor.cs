@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2026 ktsu-dev contributors
+﻿// Copyright (c) 2023-2026 ktsu-dev contributors
 
 namespace ktsu.BlastMerge.Services;
 
@@ -724,19 +724,25 @@ public static partial class BatchProcessor
 	/// <param name="files">The files to compare.</param>
 	/// <param name="fileSystem">The file system to read through, or <see langword="null"/> for the real one.</param>
 	/// <returns><see langword="true"/> when no two files differ, so there is nothing to merge.</returns>
+	/// <remarks>
+	/// Identical means byte-identical, the rule the hash grouping uses. Comparing the text read back
+	/// with <c>ReadAllText</c> drops a byte order mark, so a copy with one and a copy without were called
+	/// identical, skipped, and listed as different versions again on every run.
+	/// </remarks>
 	private static bool AreAllFilesIdentical(IEnumerable<string> files, IFileSystem? fileSystem)
 	{
-		string? firstContent = null;
+		fileSystem ??= FileSystemProvider.Current;
+		string? firstHash = null;
 
 		foreach (string file in files)
 		{
-			string content = fileSystem?.File.ReadAllText(file) ?? File.ReadAllText(file);
+			string hash = FileHasher.ComputeFileHash(file, fileSystem);
 
-			if (firstContent == null)
+			if (firstHash == null)
 			{
-				firstContent = content;
+				firstHash = hash;
 			}
-			else if (content != firstContent)
+			else if (hash != firstHash)
 			{
 				return false;
 			}
