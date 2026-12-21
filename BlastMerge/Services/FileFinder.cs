@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2026 ktsu-dev contributors
+﻿// Copyright (c) 2023-2026 ktsu-dev contributors
 
 namespace ktsu.BlastMerge.Services;
 
@@ -345,6 +345,11 @@ public static class FileFinder
 	/// <param name="directoryPath">The directory path to check</param>
 	/// <param name="fileSystem">File system abstraction (optional, defaults to real filesystem)</param>
 	/// <returns>True if the directory is a git submodule, false otherwise</returns>
+	/// <remarks>
+	/// A submodule and a linked worktree (<c>git worktree add</c>) both have a <c>.git</c> file rather
+	/// than a directory. A worktree is a full checkout of its own, exactly the kind of copy the search
+	/// is for, so it is told apart by the <c>gitdir:</c> line in that file and searched.
+	/// </remarks>
 	private static bool IsGitSubmodule(string directoryPath, IFileSystem? fileSystem = null)
 	{
 		fileSystem ??= new FileSystem();
@@ -354,7 +359,9 @@ public static class FileFinder
 
 			// Git submodules have a .git file (not directory) that contains a reference
 			// to the actual git directory location
-			return fileSystem.File.Exists(gitPath) && !fileSystem.Directory.Exists(gitPath);
+			return fileSystem.File.Exists(gitPath)
+				&& !fileSystem.Directory.Exists(gitPath)
+				&& !IsLinkedWorktreeGitFile(gitPath, fileSystem);
 		}
 		catch (Exception ex) when (ex is UnauthorizedAccessException
 								or DirectoryNotFoundException
@@ -365,5 +372,51 @@ public static class FileFinder
 			// If we can't access the directory or path is invalid, assume it's not a submodule
 			return false;
 		}
+	}
+
+	/// <summary>
+	/// Determines if a <c>.git</c> file belongs to a linked worktree. Its <c>gitdir:</c> line then names a
+	/// directory under the main repository's <c>worktrees</c> directory (<c>…/.git/worktrees/name</c>),
+	/// where a submodule's names one under <c>modules</c> (<c>…/.git/modules/name</c>).
+	/// </summary>
+	/// <param name="gitFilePath">The path of the <c>.git</c> file</param>
+	/// <param name="fileSystem">File system abstraction</param>
+	/// <returns>
+	/// True for a linked worktree. False for a submodule, and for a file that can't be read or has no
+	/// recognisable <c>gitdir:</c> line, which keeps such a directory skipped as before.
+	/// </returns>
+	internal static bool IsLinkedWorktreeGitFile(string gitFilePath, IFileSystem fileSystem)
+	{
+		string[] lines;
+		try
+		{
+			lines = fileSystem.File.ReadAllLines(gitFilePath);
+		}
+		catch (Exception ex) when (ex is UnauthorizedAccessException
+								or DirectoryNotFoundException
+								or FileNotFoundException
+								or IOException
+								or ArgumentException
+								or NotSupportedException)
+		{
+			return false;
+		}
+
+		const string prefix = "gitdir:";
+		string? gitDir = lines
+			.Select(static line => line.Trim())
+			.FirstOrDefault(static line => line.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..]
+			.Trim();
+		if (string.IsNullOrEmpty(gitDir))
+		{
+			return false;
+		}
+
+		string[] segments = gitDir.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+
+		// …/worktrees/<name>, but not a submodule whose own name is "worktrees" (…/modules/worktrees/<name>)
+		return segments.Length >= 2
+			&& segments[^2] == "worktrees"
+			&& (segments.Length < 3 || segments[^3] != "modules");
 	}
 }

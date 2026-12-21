@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2026 ktsu-dev contributors
+﻿// Copyright (c) 2023-2026 ktsu-dev contributors
 
 namespace ktsu.BlastMerge.Test;
 
@@ -194,4 +194,56 @@ public class FileFinderCoverageTests : MockFileSystemTestBase
 
 		Assert.AreSequenceEqual([kept], files);
 	}
+
+	/// <summary>
+	/// A linked worktree (<c>git worktree add</c>) has a <c>.git</c> file like a submodule, but it is a full
+	/// checkout of its own, so both searches find its copies. A submodule is still skipped.
+	/// </summary>
+	[TestMethod]
+	public void FindFiles_SearchesLinkedWorktreesButSkipsSubmodules()
+	{
+		string root = CreateDirectory("src");
+		string main = CreateFile(Path.Join("src", "app", ".editorconfig"), "x");
+		CreateFile(Path.Join("src", "app", ".git", "HEAD"), "ref: refs/heads/main");
+		string release = CreateFile(Path.Join("src", "app-release", ".editorconfig"), "y");
+		CreateFile(Path.Join("src", "app-release", ".git"), "gitdir: /home/u/src/app/.git/worktrees/app-release\n");
+		string hotfix = CreateFile(Path.Join("src", "app-hotfix", ".editorconfig"), "z");
+		CreateFile(Path.Join("src", "app-hotfix", ".git"), "gitdir: C:\\src\\app\\.git\\worktrees\\app-hotfix");
+		CreateFile(Path.Join("src", "app", "lib", ".editorconfig"), "w");
+		CreateFile(Path.Join("src", "app", "lib", ".git"), "gitdir: ../.git/modules/lib");
+		string[] expected = [main, release, hotfix];
+
+		CollectionAssert.AreEquivalent(expected, FileFinder.FindFiles(root, ".editorconfig", MockFileSystem).ToArray());
+		CollectionAssert.AreEquivalent(expected, FileFinder.FindFiles([root], root, ".editorconfig", [], MockFileSystem).ToArray());
+	}
+
+	/// <summary>
+	/// A <c>.git</c> file is taken for a worktree only when its <c>gitdir:</c> target is under a
+	/// <c>worktrees</c> directory. Anything else, including a submodule named <c>worktrees</c> and a file
+	/// with no <c>gitdir:</c> line, keeps the directory skipped.
+	/// </summary>
+	/// <param name="contents">The contents of the <c>.git</c> file</param>
+	/// <param name="isWorktree">Whether the file marks a linked worktree</param>
+	[TestMethod]
+	[DataRow("gitdir: /r/.git/worktrees/x", true)]
+	[DataRow("gitdir: /r/bare.git/worktrees/x\n", true)]
+	[DataRow("gitdir: /r/.git/modules/sub/worktrees/x", true)]
+	[DataRow("gitdir: ../.git/modules/x", false)]
+	[DataRow("gitdir: ../.git/modules/worktrees/x", false)]
+	[DataRow("gitdir: /elsewhere/repo.git", false)]
+	[DataRow("gitdir:", false)]
+	[DataRow("not a git file", false)]
+	public void IsLinkedWorktreeGitFile_ClassifiesGitdirTargets(string contents, bool isWorktree)
+	{
+		string gitFile = CreateFile(Path.Join("d", ".git"), contents);
+
+		Assert.AreEqual(isWorktree, FileFinder.IsLinkedWorktreeGitFile(gitFile, MockFileSystem));
+	}
+
+	/// <summary>
+	/// A <c>.git</c> file that can't be read is not taken for a worktree.
+	/// </summary>
+	[TestMethod]
+	public void IsLinkedWorktreeGitFile_MissingFile_IsNotAWorktree() =>
+		Assert.IsFalse(FileFinder.IsLinkedWorktreeGitFile(Path.Join(TestDirectory, "none", ".git"), MockFileSystem));
 }

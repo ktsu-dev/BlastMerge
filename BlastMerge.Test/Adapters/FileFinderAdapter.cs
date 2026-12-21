@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2026 ktsu-dev contributors
+﻿// Copyright (c) 2023-2026 ktsu-dev contributors
 
 namespace ktsu.BlastMerge.Test.Adapters;
 
@@ -223,7 +223,10 @@ public class FileFinderAdapter(IFileSystem fileSystem)
 
 			// Git submodules have a .git file (not directory) that contains a reference
 			// to the actual git directory location
-			return _fileSystem.File.Exists(gitPath) && !_fileSystem.Directory.Exists(gitPath);
+			// A linked worktree also has a .git file, but is a checkout of its own and is searched
+			return _fileSystem.File.Exists(gitPath)
+				&& !_fileSystem.Directory.Exists(gitPath)
+				&& !FileFinder.IsLinkedWorktreeGitFile(gitPath, _fileSystem);
 		}
 		catch (Exception ex) when (ex is UnauthorizedAccessException
 								or DirectoryNotFoundException
