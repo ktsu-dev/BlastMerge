@@ -169,6 +169,11 @@ public static partial class BatchProcessor
 	/// <param name="progressCallback">Optional callback for progress updates during phases.</param>
 	/// <param name="maxDegreeOfParallelism">Maximum number of concurrent hashing operations (0 for auto).</param>
 	/// <param name="fileSystem">File system abstraction (optional, defaults to real filesystem).</param>
+	/// <param name="patternCallback">
+	/// Asked once for each pattern that found files, before any of them are merged, when
+	/// <see cref="BatchConfiguration.PromptBeforeEachPattern"/> is set. Returning <see langword="false"/>
+	/// skips the pattern, and none of its files are merged.
+	/// </param>
 	/// <returns>The batch processing result.</returns>
 	public static BatchResult ProcessBatchWithDiscretePhases(
 		BatchConfiguration batch,
@@ -178,7 +183,8 @@ public static partial class BatchProcessor
 		Func<bool> continuationCallback,
 		Action<string>? progressCallback = null,
 		int maxDegreeOfParallelism = 0,
-		IFileSystem? fileSystem = null)
+		IFileSystem? fileSystem = null,
+		Func<string, bool>? patternCallback = null)
 	{
 		Ensure.NotNull(batch);
 		Ensure.NotNull(directory);
@@ -211,9 +217,16 @@ public static partial class BatchProcessor
 			progressCallback?.Invoke($"✅ Gathering complete: Found {totalFiles} files across {patternFiles.Count} patterns");
 			progressCallback?.Invoke("");
 
+			// Later phases group files by name rather than by pattern, so the per-pattern settings are
+			// applied here, while the gathered files are still keyed by the pattern that found them
+			ApplyPatternSettings(batch, patternFiles, patternCallback, result);
+			totalFiles = patternFiles.Values.Sum(files => files.Count);
+
 			if (totalFiles == 0)
 			{
-				result.Summary = "No files found for any patterns";
+				SummarizeBatch(result, result.PatternResults.Any(r => r.Message == SkippedByUserMessage)
+					? "No files left to process: every pattern that found files was skipped"
+					: "No files found for any patterns");
 				return result;
 			}
 
@@ -243,19 +256,7 @@ public static partial class BatchProcessor
 
 			progressCallback?.Invoke("✅ Resolving complete");
 
-			// Generate final summary
-			result.TotalPatternsProcessed = result.PatternResults.Count;
-			result.SuccessfulPatterns = result.PatternResults.Count(r => r.Success);
-
-			if (result.Success)
-			{
-				result.Summary = $"Batch completed successfully. Processed {result.SuccessfulPatterns}/{result.TotalPatternsProcessed} patterns.";
-			}
-			else
-			{
-				int failedPatterns = result.TotalPatternsProcessed - result.SuccessfulPatterns;
-				result.Summary = $"Batch completed with {failedPatterns} failed patterns. Processed {result.SuccessfulPatterns}/{result.TotalPatternsProcessed} patterns.";
-			}
+			SummarizeBatch(result, successSummary: null);
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
@@ -264,6 +265,77 @@ public static partial class BatchProcessor
 		}
 
 		return result;
+	}
+
+	/// <summary>
+	/// The message of a pattern the user chose to skip
+	/// </summary>
+	internal const string SkippedByUserMessage = "Skipped by user";
+
+	/// <summary>
+	/// Applies <see cref="BatchConfiguration.SkipEmptyPatterns"/> and <see cref="BatchConfiguration.PromptBeforeEachPattern"/>
+	/// to the gathered files, in the order the batch lists its patterns. A pattern that found nothing is
+	/// reported as failed unless empty patterns are skipped, and a pattern the user declines is reported
+	/// as skipped and removed from <paramref name="patternFiles"/>, so none of its files are merged.
+	/// </summary>
+	private static void ApplyPatternSettings(
+		BatchConfiguration batch,
+		Dictionary<string, IReadOnlyCollection<string>> patternFiles,
+		Func<string, bool>? patternCallback,
+		BatchResult result)
+	{
+		foreach (string pattern in GetDistinctPatterns(batch))
+		{
+			int filesFound = patternFiles.TryGetValue(pattern, out IReadOnlyCollection<string>? files) ? files.Count : 0;
+
+			if (filesFound == 0)
+			{
+				if (!batch.SkipEmptyPatterns)
+				{
+					result.PatternResults.Add(new PatternResult
+					{
+						Pattern = pattern,
+						Success = false,
+						Message = NoFilesFoundMessage
+					});
+					result.Success = false;
+				}
+
+				continue;
+			}
+
+			if (batch.PromptBeforeEachPattern && patternCallback != null && !patternCallback(pattern))
+			{
+				result.PatternResults.Add(new PatternResult
+				{
+					Pattern = pattern,
+					Success = true,
+					Message = SkippedByUserMessage
+				});
+				patternFiles.Remove(pattern);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Fills in the batch totals and its summary.
+	/// </summary>
+	/// <param name="result">The batch result to complete.</param>
+	/// <param name="successSummary">The summary to use if the batch succeeded, or <see langword="null"/> for the standard one.</param>
+	private static void SummarizeBatch(BatchResult result, string? successSummary)
+	{
+		result.TotalPatternsProcessed = result.PatternResults.Count;
+		result.SuccessfulPatterns = result.PatternResults.Count(r => r.Success);
+
+		if (result.Success)
+		{
+			result.Summary = successSummary ?? $"Batch completed successfully. Processed {result.SuccessfulPatterns}/{result.TotalPatternsProcessed} patterns.";
+		}
+		else
+		{
+			int failedPatterns = result.TotalPatternsProcessed - result.SuccessfulPatterns;
+			result.Summary = $"Batch completed with {failedPatterns} failed patterns. Processed {result.SuccessfulPatterns}/{result.TotalPatternsProcessed} patterns.";
+		}
 	}
 
 	/// <summary>
