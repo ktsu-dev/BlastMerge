@@ -1,6 +1,6 @@
-## v1.12.1-pre.1 (prerelease)
+## v1.12.1-pre.2 (prerelease)
 
-Changes since v1.12.0:
+Changes since v1.12.1-pre.1:
 
-- Bump the ktsu group with 3 updates (dependabot[bot])
+- Bump TestableIO.System.IO.Abstractions.TestingHelpers from 23.0.0 to 23.1.1 (dependabot[bot])
 
