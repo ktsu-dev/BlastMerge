@@ -1,6 +1,6 @@
-## v1.12.1-pre.2 (prerelease)
+## v1.12.1-pre.3 (prerelease)
 
-Changes since v1.12.1-pre.1:
+Changes since v1.12.1-pre.2:
 
-- Bump TestableIO.System.IO.Abstractions.TestingHelpers from 23.0.0 to 23.1.1 (dependabot[bot])
+- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
 
