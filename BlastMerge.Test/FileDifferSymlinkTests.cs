@@ -175,4 +175,61 @@ public class FileDifferSymlinkTests
 		Assert.IsEmpty(result.OnlyInDir1);
 		Assert.IsEmpty(result.OnlyInDir2);
 	}
+
+	/// <summary>
+	/// Builds a file system over a real pair from <see cref="CreatePair"/> whose first side holds one
+	/// extra subdirectory, set up by <paramref name="configure"/>.
+	/// </summary>
+	private (IFileSystem FileSystem, string First, string Second) CreateMockedPair(Action<Mock<IDirectory>, Mock<IDirectoryInfoFactory>, string, string> configure)
+	{
+		(string first, string second) = CreatePair();
+		string extra = Path.Join(first, "extra");
+
+		Mock<IDirectory> directory = new();
+		directory.Setup(d => d.Exists(It.IsAny<string>())).Returns(true);
+		directory.Setup(d => d.GetFiles(first, "*.txt", SearchOption.TopDirectoryOnly)).Returns([Path.Join(first, "top.txt")]);
+		directory.Setup(d => d.GetFiles(second, "*.txt", SearchOption.TopDirectoryOnly)).Returns([Path.Join(second, "top.txt")]);
+		directory.Setup(d => d.GetDirectories(first)).Returns([extra]);
+		directory.Setup(d => d.GetDirectories(second)).Returns([]);
+		Mock<IDirectoryInfoFactory> directoryInfo = new();
+		configure(directory, directoryInfo, first, extra);
+
+		Mock<IFileSystem> fileSystem = new();
+		fileSystem.Setup(f => f.Directory).Returns(directory.Object);
+		fileSystem.Setup(f => f.DirectoryInfo).Returns(directoryInfo.Object);
+		fileSystem.Setup(f => f.Path).Returns(new FileSystem().Path);
+		fileSystem.Setup(f => f.File).Returns(new FileSystem().File);
+		return (fileSystem.Object, first, second);
+	}
+
+	/// <summary>
+	/// A compare whose own root can't be listed still fails, rather than reporting an empty side.
+	/// </summary>
+	[TestMethod]
+	public void FindDifferences_Recursive_RootListingRefused_Throws()
+	{
+		(IFileSystem fileSystem, string first, string second) = CreateMockedPair((directory, _, root, _) =>
+			directory.Setup(d => d.GetFiles(root, "*.txt", SearchOption.TopDirectoryOnly)).Throws(new UnauthorizedAccessException("denied")));
+
+		_ = Assert.ThrowsExactly<UnauthorizedAccessException>(() => FileDiffer.FindDifferences(first, second, "*.txt", recursive: true, fileSystem));
+	}
+
+	/// <summary>
+	/// A subdirectory whose link state can't be read is searched as an ordinary one, as
+	/// <see cref="FileFinder"/> does.
+	/// </summary>
+	[TestMethod]
+	public void FindDifferences_Recursive_LinkCheckFails_SearchesDirectoryAnyway()
+	{
+		(IFileSystem fileSystem, string first, string second) = CreateMockedPair((directory, directoryInfo, _, extra) =>
+		{
+			directoryInfo.Setup(f => f.New(extra)).Throws(new IOException("unreadable"));
+			directory.Setup(d => d.GetFiles(extra, "*.txt", SearchOption.TopDirectoryOnly)).Returns([Path.Join(extra, "found.txt")]);
+			directory.Setup(d => d.GetDirectories(extra)).Returns([]);
+		});
+
+		DirectoryComparisonResult result = FileDiffer.FindDifferences(first, second, "*.txt", recursive: true, fileSystem);
+
+		Assert.AreSequenceEqual([Path.Join("extra", "found.txt")], result.OnlyInDir1);
+	}
 }
