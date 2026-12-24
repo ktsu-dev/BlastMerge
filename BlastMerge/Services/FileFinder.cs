@@ -283,11 +283,17 @@ public static class FileFinder
 		IsVersionControlMetadata(directory) || IsLinkedDirectory(directory, fileSystem) || IsGitSubmodule(directory, fileSystem) || ShouldExcludePath(directory, pathExclusionPatterns);
 
 	/// <summary>
-	/// Determines if a directory is a symbolic link, junction or other reparse point. The search never
-	/// follows one, as <c>git</c> and <c>rg</c> don't: a link back up the tree (a pnpm or yarn
-	/// workspace's <c>node_modules</c>, or a <c>self -&gt; .</c> link) would otherwise list each file
-	/// once per path through the cycle, or recurse until the OS gives up.
+	/// Determines if a directory is a symbolic link or a junction. The search never follows one, as
+	/// <c>git</c> and <c>rg</c> don't: a link back up the tree (a pnpm or yarn workspace's
+	/// <c>node_modules</c>, or a <c>self -&gt; .</c> link) would otherwise list each file once per
+	/// path through the cycle, or recurse until the OS gives up.
 	/// </summary>
+	/// <remarks>
+	/// A link is a directory with a <c>LinkTarget</c>, which on net9.0 and net10.0 covers both
+	/// symlinks and junctions. The reparse-point attribute alone is not enough: on Windows it also
+	/// marks OneDrive Files On-Demand folders and VFS for Git / ProjFS checkouts, which hold real
+	/// files and have no link target, and skipping them left whole subtrees out of every search (#189).
+	/// </remarks>
 	/// <param name="directoryPath">The directory path to check</param>
 	/// <param name="fileSystem">File system abstraction</param>
 	/// <returns>True if the directory is a link, false otherwise</returns>
@@ -296,7 +302,7 @@ public static class FileFinder
 		try
 		{
 			IDirectoryInfo directory = fileSystem.DirectoryInfo.New(directoryPath);
-			return directory.LinkTarget is not null || directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
+			return directory.LinkTarget is not null;
 		}
 		catch (Exception ex) when (ex is UnauthorizedAccessException
 								or DirectoryNotFoundException
