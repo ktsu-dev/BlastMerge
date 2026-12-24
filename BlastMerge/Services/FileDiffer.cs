@@ -223,6 +223,12 @@ public static class FileDiffer
 	/// control metadata directories such as <c>.git</c>, so a repository's objects, refs and
 	/// config are not compared as content.
 	/// </summary>
+	/// <remarks>
+	/// The walk never follows a directory link (a symlink or a junction), as <see cref="FileFinder"/>
+	/// doesn't: a link back up the tree listed every file again under each path through the cycle as
+	/// "only in" one side, and a link to <c>.</c> or <c>..</c> never finished (#120). A subdirectory
+	/// that can't be listed is left out rather than ending the whole compare.
+	/// </remarks>
 	/// <param name="directory">The directory to list</param>
 	/// <param name="searchPattern">File search pattern</param>
 	/// <param name="recursive">Whether to search subdirectories recursively</param>
@@ -234,18 +240,56 @@ public static class FileDiffer
 		while (pending.Count > 0)
 		{
 			string current = pending.Pop();
-			foreach (string file in fileSystem.Directory.GetFiles(current, searchPattern, SearchOption.TopDirectoryOnly))
+			string[] files;
+			string[] subdirectories;
+			try
+			{
+				files = fileSystem.Directory.GetFiles(current, searchPattern, SearchOption.TopDirectoryOnly);
+				subdirectories = recursive ? fileSystem.Directory.GetDirectories(current) : [];
+			}
+			catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException)
+			{
+				// The root itself is still listed, so an unreadable root fails as before
+				if (current == directory)
+				{
+					throw;
+				}
+
+				continue;
+			}
+
+			foreach (string file in files)
 			{
 				yield return file;
 			}
 
-			if (recursive)
+			foreach (string subdirectory in subdirectories.Where(d => !FileFinder.IsVersionControlMetadata(d) && !IsDirectoryLink(d, fileSystem)))
 			{
-				foreach (string subdirectory in fileSystem.Directory.GetDirectories(current).Where(d => !FileFinder.IsVersionControlMetadata(d)))
-				{
-					pending.Push(subdirectory);
-				}
+				pending.Push(subdirectory);
 			}
+		}
+	}
+
+	/// <summary>
+	/// Whether a directory is a link, a symlink or a junction. On net9.0 and net10.0 both report a
+	/// <c>LinkTarget</c>; a reparse point without one, such as a OneDrive folder, is a real folder.
+	/// </summary>
+	/// <param name="directoryPath">The directory to check</param>
+	/// <param name="fileSystem">File system abstraction</param>
+	/// <returns>True if the directory is a link; false if it is not, or its link state can't be read</returns>
+	private static bool IsDirectoryLink(string directoryPath, IFileSystem fileSystem)
+	{
+		try
+		{
+			return fileSystem.DirectoryInfo.New(directoryPath).LinkTarget is not null;
+		}
+		catch (Exception ex) when (ex is UnauthorizedAccessException
+								or DirectoryNotFoundException
+								or IOException
+								or ArgumentException
+								or NotSupportedException)
+		{
+			return false;
 		}
 	}
 
