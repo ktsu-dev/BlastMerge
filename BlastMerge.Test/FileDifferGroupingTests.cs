@@ -211,8 +211,8 @@ public class FileDifferGroupingTests : MockFileSystemTestBase
 	[TestMethod]
 	public void GroupFilesByFilenameAndHash_WithAnUnreadableFile_SkipsAndRecordsIt()
 	{
-		string first = CreateFile("a/README.md", "one");
-		string second = CreateFile("b/README.md", "two");
+		string first = CreateFile(Path.Join("a", "README.md"), "one");
+		string second = CreateFile(Path.Join("b", "README.md"), "two");
 		string locked = Path.Join(TestDirectory, "c", "README.md");
 		MockFileSystem.AddFile(locked, new MockFileData("three") { AllowedFileShare = FileShare.None });
 		List<FileHashFailure> failures = [];
@@ -231,8 +231,8 @@ public class FileDifferGroupingTests : MockFileSystemTestBase
 	[TestMethod]
 	public void PrepareFileGroupsForMerging_WithAnUnreadableFile_UsesTheReadableVersions()
 	{
-		string first = CreateFile("a/README.md", "one");
-		string second = CreateFile("b/README.md", "two");
+		string first = CreateFile(Path.Join("a", "README.md"), "one");
+		string second = CreateFile(Path.Join("b", "README.md"), "two");
 		MockFileSystem.AddFile(Path.Join(TestDirectory, "c", "README.md"), new MockFileData("three") { AllowedFileShare = FileShare.None });
 
 		IReadOnlyCollection<FileGroup>? groups = IterativeMergeOrchestrator.PrepareFileGroupsForMerging(TestDirectory, "README.md", MockFileSystem);
