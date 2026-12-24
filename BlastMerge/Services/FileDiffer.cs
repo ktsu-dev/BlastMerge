@@ -104,41 +104,7 @@ public static class FileDiffer
 
 		foreach (List<string> pathsWithSameName in filenameGroups.Values)
 		{
-			if (pathsWithSameName.Count == 1)
-			{
-				// Single file with this name - create a group for it
-				if (!TryComputeFileHash(pathsWithSameName[0], fileSystem, failures, out string hash))
-				{
-					continue;
-				}
-
-				FileGroup group = new() { Hash = hash };
-				group.AddFilePath(pathsWithSameName[0]);
-				allGroups.Add(group);
-			}
-			else
-			{
-				// Multiple files with same name - group by content hash
-				Dictionary<string, FileGroup> hashGroups = [];
-
-				foreach (string filePath in pathsWithSameName)
-				{
-					if (!TryComputeFileHash(filePath, fileSystem, failures, out string hash))
-					{
-						continue;
-					}
-
-					if (!hashGroups.TryGetValue(hash, out FileGroup? group))
-					{
-						group = new FileGroup { Hash = hash };
-						hashGroups[hash] = group;
-					}
-
-					group.AddFilePath(filePath);
-				}
-
-				allGroups.AddRange(hashGroups.Values);
-			}
+			allGroups.AddRange(GroupReadableFilesByHash(pathsWithSameName, fileSystem, failures));
 		}
 
 		return allGroups.AsReadOnly();
@@ -155,11 +121,22 @@ public static class FileDiffer
 	{
 		Ensure.NotNull(filePaths);
 
-		Dictionary<string, FileGroup> groups = [];
+		return GroupReadableFilesByHash(filePaths, fileSystem, failures: null);
+	}
 
+	/// <summary>
+	/// Groups files by content hash, leaving out (and recording) any file that cannot be read.
+	/// </summary>
+	/// <param name="filePaths">The files to group.</param>
+	/// <param name="fileSystem">File system abstraction (null for the default filesystem).</param>
+	/// <param name="failures">Receives each file that could not be read; may be null.</param>
+	/// <returns>One group per distinct content hash, in the order each hash was first seen.</returns>
+	private static List<FileGroup> GroupReadableFilesByHash(IEnumerable<string> filePaths, IFileSystem? fileSystem, ICollection<FileHashFailure>? failures)
+	{
+		Dictionary<string, FileGroup> groups = [];
 		foreach (string filePath in filePaths)
 		{
-			if (!TryComputeFileHash(filePath, fileSystem, failures: null, out string hash))
+			if (!TryComputeFileHash(filePath, fileSystem, failures, out string hash))
 			{
 				continue;
 			}

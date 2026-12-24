@@ -132,7 +132,7 @@ public class CommandLineHandlerCoverageTests
 		(int exitCode, string output) = Run(service, "some-directory", "README.md");
 
 		Assert.AreEqual(1, exitCode);
-		StringAssert.Contains(output, "I/O error: dangling");
+		Assert.Contains("I/O error: dangling", output);
 	}
 
 	/// <summary>

@@ -233,9 +233,9 @@ public class ConsoleApplicationServiceTests : ConsoleTestBase
 			service.ProcessFiles(TempDirectory, "settings.txt");
 		}
 
-		StringAssert.Contains(Output, "Skipped 1 unreadable file(s):");
-		StringAssert.Contains(Output, Path.Join("c", "settings.txt"));
-		StringAssert.Contains(Output, "Multiple identical copies");
+		Assert.Contains("Skipped 1 unreadable file(s):", Output);
+		Assert.Contains(Path.Join("c", "settings.txt"), Output);
+		Assert.Contains("Multiple identical copies", Output);
 	}
 
 	/// <summary>

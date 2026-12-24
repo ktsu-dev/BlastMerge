@@ -197,8 +197,8 @@ public class ApplicationServiceTests : MockFileSystemTestBase
 		IReadOnlyDictionary<string, IReadOnlyCollection<string>> result =
 			_applicationService.CompareFiles(_testDirectory, "*.txt");
 
-		Assert.AreEqual(3, result.Count);
-		Assert.IsFalse(result.Values.Any(group => group.Contains(locked)));
+		Assert.HasCount(3, result);
+		Assert.DoesNotContain(locked, result.Values.SelectMany(group => group));
 		Assert.HasCount(1, _applicationService.ReportedUnreadable);
 		Assert.StartsWith($"{locked}: ", _applicationService.ReportedUnreadable[0]);
 	}
