@@ -138,23 +138,44 @@ public class FileFinderCoverageTests : MockFileSystemTestBase
 	}
 
 	/// <summary>
-	/// A folder that is a link, or a reparse point such as a Windows junction, is never entered (#65).
+	/// A folder that is a link, a symlink or a Windows junction, is never entered (#65). On net9.0
+	/// and net10.0 both report a <c>LinkTarget</c>.
 	/// </summary>
 	[TestMethod]
-	[DataRow(true, FileAttributes.Directory)]
-	[DataRow(false, FileAttributes.Directory | FileAttributes.ReparsePoint)]
-	public void FindFiles_LinkedDirectory_IsNotEntered(bool hasLinkTarget, FileAttributes attributes)
+	[DataRow(FileAttributes.Directory)]
+	[DataRow(FileAttributes.Directory | FileAttributes.ReparsePoint)]
+	public void FindFiles_LinkedDirectory_IsNotEntered(FileAttributes attributes)
 	{
 		(IFileSystem fileSystem, string root, _) = CreateSingleChildFileSystem((factory, child) =>
-		{
-			Mock<IDirectoryInfo> info = new();
-			info.Setup(i => i.LinkTarget).Returns(hasLinkTarget ? ".." : null);
-			info.Setup(i => i.Attributes).Returns(attributes);
-			factory.Setup(f => f.New(child)).Returns(info.Object);
-		});
+			factory.Setup(f => f.New(child)).Returns(CreateDirectoryInfo("..", attributes)));
 
 		Assert.IsEmpty(FileFinder.FindFiles(root, "file.txt", fileSystem));
 		Assert.IsEmpty(FileFinder.FindFiles([], root, "file.txt", [], fileSystem));
+	}
+
+	/// <summary>
+	/// A reparse point that is not a link is searched (#189). On Windows, OneDrive Files On-Demand
+	/// folders and VFS for Git / ProjFS checkouts carry the reparse-point attribute with no link
+	/// target, and skipping them left whole subtrees out of every search without a word.
+	/// </summary>
+	[TestMethod]
+	[DataRow(FileAttributes.Directory | FileAttributes.ReparsePoint)]
+	[DataRow(FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Offline)]
+	public void FindFiles_ReparsePointWithoutLinkTarget_IsSearched(FileAttributes attributes)
+	{
+		(IFileSystem fileSystem, string root, string found) = CreateSingleChildFileSystem((factory, child) =>
+			factory.Setup(f => f.New(child)).Returns(CreateDirectoryInfo(linkTarget: null, attributes)));
+
+		Assert.AreSequenceEqual([found], FileFinder.FindFiles(root, "file.txt", fileSystem));
+		Assert.AreSequenceEqual([found], FileFinder.FindFiles([], root, "file.txt", [], fileSystem));
+	}
+
+	private static IDirectoryInfo CreateDirectoryInfo(string? linkTarget, FileAttributes attributes)
+	{
+		Mock<IDirectoryInfo> info = new();
+		info.Setup(i => i.LinkTarget).Returns(linkTarget);
+		info.Setup(i => i.Attributes).Returns(attributes);
+		return info.Object;
 	}
 
 	/// <summary>
