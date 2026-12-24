@@ -100,7 +100,19 @@ public class CommandLineHandler(IApplicationService applicationService) : IComma
 				return 0;
 			}
 
-			// No specific command provided - start interactive mode
+			// A partial command must not fall through to the interactive menu: that ignores what the
+			// user typed, and crashes where stdin is not a terminal (ktsu-dev/BlastMerge#84).
+			if (!string.IsNullOrEmpty(options.BatchName))
+			{
+				return ReportUsageError($"-b \"{options.BatchName}\" needs a directory to run the batch in: blastmerge <directory> -b <batch>");
+			}
+
+			if (!string.IsNullOrEmpty(options.Directory))
+			{
+				return ReportUsageError($"\"{options.Directory}\" needs a filename or a batch: blastmerge <directory> <filename>, or blastmerge <directory> -b <batch>");
+			}
+
+			// No operand or option given - start interactive mode
 			applicationService.StartInteractiveMode();
 			return 0;
 		}
@@ -124,6 +136,18 @@ public class CommandLineHandler(IApplicationService applicationService) : IComma
 			Console.WriteLine($"Command execution error: {ex.Message}");
 			return 1;
 		}
+	}
+
+	/// <summary>
+	/// Reports an incomplete command on standard error, with a pointer to the help.
+	/// </summary>
+	/// <param name="message">What is missing from the command.</param>
+	/// <returns>Exit code 1.</returns>
+	private static int ReportUsageError(string message)
+	{
+		Console.Error.WriteLine($"Missing argument: {message}");
+		Console.Error.WriteLine("Run blastmerge -h for usage, or blastmerge with no arguments for the interactive menu.");
+		return 1;
 	}
 
 	/// <summary>
