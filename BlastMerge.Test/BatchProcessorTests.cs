@@ -484,6 +484,161 @@ public class BatchProcessorTests : MockFileSystemTestBase
 	}
 
 	[TestMethod]
+	public void ProcessBatchWithDiscretePhases_PromptDeclined_SkipsThePatternWithoutMerging()
+	{
+		string testDir = CreateTestDirectory();
+		AddFile(Path.Join(testDir, "one", "b.cfg"), "first version");
+		AddFile(Path.Join(testDir, "two", "b.cfg"), "second version");
+		AddFile(Path.Join(testDir, "one", "c.txt"), "first text");
+		AddFile(Path.Join(testDir, "two", "c.txt"), "second text");
+
+		BatchConfiguration batch = new()
+		{
+			Name = "Prompt Batch",
+			FilePatterns = ["*.cfg", "*.txt"],
+			PromptBeforeEachPattern = true
+		};
+
+		List<string> asked = [];
+		List<string> merged = [];
+
+		BatchResult result = BatchProcessor.ProcessBatchWithDiscretePhases(
+			batch,
+			testDir,
+			(path1, path2, output) =>
+			{
+				merged.Add(Path.GetFileName(path1));
+				return new MergeResult(["merged content"], []);
+			},
+			_ => { },
+			() => true,
+			fileSystem: MockFileSystem,
+			patternCallback: pattern =>
+			{
+				asked.Add(pattern);
+				return pattern != "*.cfg";
+			});
+
+		CollectionAssert.AreEqual(new[] { "*.cfg", "*.txt" }, asked, "Each pattern should be asked about once, in batch order");
+		Assert.IsFalse(merged.Contains("b.cfg"), "A declined pattern's files must not be merged");
+		Assert.Contains("c.txt", merged, "An accepted pattern's files should still be merged");
+		PatternResult skipped = result.PatternResults.Single(r => r.Pattern == "*.cfg" && r.FileName is null);
+		Assert.AreEqual("Skipped by user", skipped.Message);
+		Assert.IsTrue(result.Success, result.Summary);
+	}
+
+	[TestMethod]
+	public void ProcessBatchWithDiscretePhases_PromptBeforeEachPatternOff_DoesNotAsk()
+	{
+		string testDir = CreateTestDirectory();
+		AddFile(Path.Join(testDir, "one", "b.cfg"), "first version");
+		AddFile(Path.Join(testDir, "two", "b.cfg"), "second version");
+
+		BatchConfiguration batch = new()
+		{
+			Name = "No Prompt Batch",
+			FilePatterns = ["*.cfg"],
+			PromptBeforeEachPattern = false
+		};
+
+		int merges = 0;
+		BatchResult result = BatchProcessor.ProcessBatchWithDiscretePhases(
+			batch,
+			testDir,
+			(path1, path2, output) =>
+			{
+				merges++;
+				return new MergeResult(["merged content"], []);
+			},
+			_ => { },
+			() => true,
+			fileSystem: MockFileSystem,
+			patternCallback: _ => throw new AssertFailedException("The pattern callback must not be called"));
+
+		Assert.AreEqual(1, merges);
+		Assert.IsTrue(result.Success, result.Summary);
+	}
+
+	[TestMethod]
+	public void ProcessBatchWithDiscretePhases_EmptyPatternNotSkipped_ReportsItAsFailed()
+	{
+		string testDir = CreateTestDirectory();
+		AddFile(Path.Join(testDir, "one", "b.cfg"), "first version");
+		AddFile(Path.Join(testDir, "two", "b.cfg"), "second version");
+
+		BatchConfiguration batch = new()
+		{
+			Name = "Empty Pattern Batch",
+			FilePatterns = ["*.cfg", "*.nomatch"],
+			SkipEmptyPatterns = false
+		};
+
+		BatchResult result = BatchProcessor.ProcessBatchWithDiscretePhases(
+			batch,
+			testDir,
+			(path1, path2, output) => new MergeResult(["merged content"], []),
+			_ => { },
+			() => true,
+			fileSystem: MockFileSystem);
+
+		PatternResult empty = result.PatternResults.Single(r => r.Pattern == "*.nomatch");
+		Assert.IsFalse(empty.Success);
+		Assert.Contains("No files found", empty.Message);
+		Assert.IsFalse(result.Success, result.Summary);
+		Assert.Contains("failed", result.Summary);
+	}
+
+	[TestMethod]
+	public void ProcessBatchWithDiscretePhases_EmptyPatternSkipped_IsNotReported()
+	{
+		string testDir = CreateTestDirectory();
+		AddFile(Path.Join(testDir, "one", "b.cfg"), "first version");
+
+		BatchConfiguration batch = new()
+		{
+			Name = "Skip Empty Batch",
+			FilePatterns = ["*.cfg", "*.nomatch"],
+			SkipEmptyPatterns = true
+		};
+
+		BatchResult result = BatchProcessor.ProcessBatchWithDiscretePhases(
+			batch,
+			testDir,
+			(path1, path2, output) => null,
+			_ => { },
+			() => true,
+			fileSystem: MockFileSystem);
+
+		Assert.IsFalse(result.PatternResults.Any(r => r.Pattern == "*.nomatch"));
+		Assert.IsTrue(result.Success, result.Summary);
+	}
+
+	[TestMethod]
+	public void ProcessBatchWithDiscretePhases_NoFilesAndEmptyPatternsNotSkipped_Fails()
+	{
+		string testDir = CreateTestDirectory();
+
+		BatchConfiguration batch = new()
+		{
+			Name = "Nothing Batch",
+			FilePatterns = ["*.nomatch"],
+			SkipEmptyPatterns = false
+		};
+
+		BatchResult result = BatchProcessor.ProcessBatchWithDiscretePhases(
+			batch,
+			testDir,
+			(path1, path2, output) => null,
+			_ => { },
+			() => true,
+			fileSystem: MockFileSystem);
+
+		Assert.IsFalse(result.Success, result.Summary);
+		Assert.AreEqual(1, result.TotalPatternsProcessed);
+		Assert.AreEqual(0, result.SuccessfulPatterns);
+	}
+
+	[TestMethod]
 	public void ProcessBatchWithDiscretePhases_WithOverlappingPatterns_CountsAndMergesEachFileOnce()
 	{
 		// Arrange: a.txt and both b.cfg files are matched by a broad and a specific pattern

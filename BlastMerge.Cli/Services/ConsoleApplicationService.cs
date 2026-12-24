@@ -282,6 +282,14 @@ public class ConsoleApplicationService : ApplicationService
 		AnsiConsole.MarkupLineInterpolated($"[yellow]{progressMessage}[/]");
 
 	/// <summary>
+	/// Asks whether to process a pattern, for batches that prompt before each pattern.
+	/// </summary>
+	/// <param name="pattern">The pattern about to be processed.</param>
+	/// <returns><see langword="true"/> to process the pattern, <see langword="false"/> to skip it.</returns>
+	private static bool ConfirmPattern(string pattern) =>
+		AnsiConsole.Confirm($"[cyan]Process pattern[/] [yellow]{Markup.Escape(pattern)}[/][cyan]?[/]");
+
+	/// <summary>
 	/// Processes all patterns in the batch configuration using parallel optimization.
 	/// </summary>
 	/// <param name="directory">The directory to process.</param>
@@ -299,7 +307,8 @@ public class ConsoleApplicationService : ApplicationService
 			ConsoleMergeCallback,
 			ConsoleStatusCallback,
 			() => AlwaysContinue,
-			ReportBatchProgress); // Direct output with phase separation
+			ReportBatchProgress, // Direct output with phase separation
+			patternCallback: ConfirmPattern);
 
 		int totalFilesFound = result?.PatternResults.Sum(pr => pr.FilesFound) ?? 0;
 		return (result?.TotalPatternsProcessed ?? 0, totalFilesFound, result);
