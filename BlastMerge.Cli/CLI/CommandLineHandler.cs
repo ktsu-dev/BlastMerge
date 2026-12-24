@@ -114,6 +114,13 @@ public class CommandLineHandler(IApplicationService applicationService) : IComma
 			Console.WriteLine($"Access denied: {ex.Message}");
 			return 1;
 		}
+		catch (IOException ex)
+		{
+			// Includes FileNotFoundException, so no I/O failure escapes as an unhandled exception
+			// with a stack trace (ktsu-dev/BlastMerge#98)
+			Console.WriteLine($"I/O error: {ex.Message}");
+			return 1;
+		}
 		catch (ArgumentException ex)
 		{
 			Console.WriteLine($"Invalid parameter: {ex.Message}");

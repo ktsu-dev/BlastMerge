@@ -121,6 +121,21 @@ public class CommandLineHandlerCoverageTests
 	}
 
 	/// <summary>
+	/// A file that cannot be read, such as a dangling symlink, is reported with exit code 1 instead of
+	/// escaping as an unhandled exception with a stack trace (ktsu-dev/BlastMerge#98).
+	/// </summary>
+	[TestMethod]
+	public void ProcessCommandLineArguments_ProcessFilesThrowsFileNotFound_ReportsTheFailure()
+	{
+		ThrowingApplicationService service = new(new FileNotFoundException("dangling"));
+
+		(int exitCode, string output) = Run(service, "some-directory", "README.md");
+
+		Assert.AreEqual(1, exitCode);
+		StringAssert.Contains(output, "I/O error: dangling");
+	}
+
+	/// <summary>
 	/// A failure from interactive mode is reported rather than escaping.
 	/// </summary>
 	[TestMethod]
