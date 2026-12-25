@@ -72,10 +72,49 @@ internal static class PathExclusionMatcher
 			return MatchesComponents(normalizedPath, normalizedPattern);
 		}
 
-		string loweredPath = normalizedPath.ToLowerInvariant();
+		string loweredPath = ShieldWhitespace(normalizedPath.ToLowerInvariant());
 
-		return ToGlobs(EscapeLiteralBrackets(normalizedPattern.ToLowerInvariant()))
+		return ToGlobs(EscapeLiteralBrackets(ShieldWhitespace(normalizedPattern.ToLowerInvariant())))
 			.Any(glob => TextFilter.IsMatch(loweredPath, glob, TextFilterType.Glob, TextFilterMatchOptions.ByWholeString));
+	}
+
+	/// <summary>
+	/// Every character <see cref="char.IsWhiteSpace(char)"/> accepts, in code point order.
+	/// </summary>
+	private static readonly string WhitespaceCharacters = new([.. Enumerable.Range(0, char.MaxValue + 1)
+		.Select(code => (char)code)
+		.Where(char.IsWhiteSpace)]);
+
+	/// <summary>
+	/// The first of the private-use characters that stand in for whitespace while a glob is matched.
+	/// </summary>
+	private const char FirstWhitespaceStandIn = '\uE000';
+
+	/// <summary>
+	/// Replaces each whitespace character with its own private-use stand-in, so a pattern reaches
+	/// <see cref="TextFilter"/> as a single glob.
+	/// </summary>
+	/// <remarks>
+	/// TextFilter splits a filter on whitespace and reads a piece that starts with <c>-</c>, <c>+</c>,
+	/// <c>!</c> or <c>^</c> as an operator, even under <see cref="TextFilterMatchOptions.ByWholeString"/>.
+	/// So <c>* - Copy*</c>, the name Windows Explorer gives a copied file, became the globs <c>*</c> and
+	/// <c>copy*</c>, which excluded every file once <c>*</c> crossed a separator
+	/// (ktsu-dev/BlastMerge#109). The path and the pattern are shielded the same way, and each
+	/// whitespace character has a stand-in of its own, so a space still matches only a space and is
+	/// still one character to <c>?</c>.
+	/// </remarks>
+	/// <param name="value">A lowercased path or pattern.</param>
+	/// <returns>The value with no whitespace left in it.</returns>
+	private static string ShieldWhitespace(string value)
+	{
+		if (!value.Any(char.IsWhiteSpace))
+		{
+			return value;
+		}
+
+		return new string([.. value.Select(c => char.IsWhiteSpace(c)
+			? (char)(FirstWhitespaceStandIn + WhitespaceCharacters.IndexOf(c, StringComparison.Ordinal))
+			: c)]);
 	}
 
 	/// <summary>
