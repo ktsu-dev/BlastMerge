@@ -217,6 +217,28 @@ public class ConsoleApplicationServiceTests : ConsoleTestBase
 	}
 
 	/// <summary>
+	/// A matching file that another process holds open exclusively is listed as skipped, and the
+	/// readable copies are still summarised (ktsu-dev/BlastMerge#98).
+	/// </summary>
+	[TestMethod]
+	public void ProcessFiles_WithAnUnreadableFile_ListsItAndComparesTheRest()
+	{
+		WriteFile(Path.Join("a", "settings.txt"), "same");
+		WriteFile(Path.Join("b", "settings.txt"), "same");
+		string locked = WriteFile(Path.Join("c", "settings.txt"), "locked");
+		SelectIndex(FileActionReturnToMainMenu);
+
+		using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+		{
+			service.ProcessFiles(TempDirectory, "settings.txt");
+		}
+
+		Assert.Contains("Skipped 1 unreadable file(s):", Output);
+		Assert.Contains(Path.Join("c", "settings.txt"), Output);
+		Assert.Contains("Multiple identical copies", Output);
+	}
+
+	/// <summary>
 	/// A bracketed route file such as <c>[id].tsx</c> is reported in the discovery status as text, so
 	/// discovery completes instead of failing on the file name as Spectre markup.
 	/// </summary>

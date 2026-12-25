@@ -3,8 +3,11 @@
 namespace ktsu.BlastMerge.Test;
 
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using ktsu.BlastMerge.Models;
+using ktsu.BlastMerge.Services;
 using ktsu.BlastMerge.Test.Adapters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -199,5 +202,42 @@ public class FileDifferGroupingTests : MockFileSystemTestBase
 	{
 		// Act & Assert
 		_ = Assert.ThrowsExactly<ArgumentNullException>(() => _fileDifferAdapter.GroupFilesByFilenameAndHash(null!));
+	}
+
+	/// <summary>
+	/// A file that cannot be read, here one locked by another process, is left out of every group and
+	/// recorded, instead of aborting the grouping of the readable files (ktsu-dev/BlastMerge#98).
+	/// </summary>
+	[TestMethod]
+	public void GroupFilesByFilenameAndHash_WithAnUnreadableFile_SkipsAndRecordsIt()
+	{
+		string first = CreateFile(Path.Join("a", "README.md"), "one");
+		string second = CreateFile(Path.Join("b", "README.md"), "two");
+		string locked = Path.Join(TestDirectory, "c", "README.md");
+		MockFileSystem.AddFile(locked, new MockFileData("three") { AllowedFileShare = FileShare.None });
+		List<FileHashFailure> failures = [];
+
+		IReadOnlyCollection<FileGroup> groups = FileDiffer.GroupFilesByFilenameAndHash([first, second, locked], MockFileSystem, failures);
+
+		Assert.AreSequenceEqual(new[] { first, second }.Order(), groups.SelectMany(g => g.FilePaths).Order());
+		Assert.HasCount(1, failures);
+		Assert.AreEqual(locked, failures[0].FilePath);
+	}
+
+	/// <summary>
+	/// Iterative merge still prepares the readable versions when one matching file cannot be read
+	/// (ktsu-dev/BlastMerge#98).
+	/// </summary>
+	[TestMethod]
+	public void PrepareFileGroupsForMerging_WithAnUnreadableFile_UsesTheReadableVersions()
+	{
+		string first = CreateFile(Path.Join("a", "README.md"), "one");
+		string second = CreateFile(Path.Join("b", "README.md"), "two");
+		MockFileSystem.AddFile(Path.Join(TestDirectory, "c", "README.md"), new MockFileData("three") { AllowedFileShare = FileShare.None });
+
+		IReadOnlyCollection<FileGroup>? groups = IterativeMergeOrchestrator.PrepareFileGroupsForMerging(TestDirectory, "README.md", MockFileSystem);
+
+		Assert.IsNotNull(groups);
+		Assert.AreSequenceEqual(new[] { first, second }.Order(), groups.SelectMany(g => g.FilePaths).Order());
 	}
 }

@@ -53,13 +53,44 @@ public static class FileDiffer
 	}
 
 	/// <summary>
+	/// Groups files by filename and content hash, as <see cref="GroupFilesByHash(IReadOnlyCollection{string}, IFileSystem?)"/>
+	/// does, and records each file that could not be read.
+	/// </summary>
+	/// <param name="filePaths">List of file paths to group</param>
+	/// <param name="fileSystem">File system abstraction (null for the default filesystem)</param>
+	/// <param name="failures">Receives each file that could not be read, and was therefore left out of every group.</param>
+	/// <returns>A collection of file groups where each group contains identical files</returns>
+	public static IReadOnlyCollection<FileGroup> GroupFilesByHash(IReadOnlyCollection<string> filePaths, IFileSystem? fileSystem, ICollection<FileHashFailure> failures)
+	{
+		Ensure.NotNull(filePaths);
+		Ensure.NotNull(failures);
+
+		return GroupFilesByFilenameAndHash(filePaths, fileSystem, failures);
+	}
+
+	/// <summary>
 	/// Groups files by their filename (without path) first, then by content hash within each filename group.
 	/// This prevents files with different names from being compared/merged together.
 	/// </summary>
 	/// <param name="filePaths">List of file paths to group</param>
 	/// <param name="fileSystem">File system abstraction (optional, defaults to real filesystem)</param>
 	/// <returns>A collection of file groups where each group contains files with the same name and identical content</returns>
-	public static IReadOnlyCollection<FileGroup> GroupFilesByFilenameAndHash(IReadOnlyCollection<string> filePaths, IFileSystem? fileSystem = null)
+	/// <remarks>
+	/// A file that cannot be read, such as a dangling symlink or a file another process has locked, is
+	/// left out of every group rather than aborting the whole grouping (ktsu-dev/BlastMerge#98).
+	/// </remarks>
+	public static IReadOnlyCollection<FileGroup> GroupFilesByFilenameAndHash(IReadOnlyCollection<string> filePaths, IFileSystem? fileSystem = null) =>
+		GroupFilesByFilenameAndHash(filePaths, fileSystem, failures: null);
+
+	/// <summary>
+	/// Groups files by their filename (without path) first, then by content hash within each filename group,
+	/// and records each file that could not be read.
+	/// </summary>
+	/// <param name="filePaths">List of file paths to group</param>
+	/// <param name="fileSystem">File system abstraction (null for the default filesystem)</param>
+	/// <param name="failures">Receives each file that could not be read, and was therefore left out of every group.</param>
+	/// <returns>A collection of file groups where each group contains files with the same name and identical content</returns>
+	public static IReadOnlyCollection<FileGroup> GroupFilesByFilenameAndHash(IReadOnlyCollection<string> filePaths, IFileSystem? fileSystem, ICollection<FileHashFailure>? failures)
 	{
 		Ensure.NotNull(filePaths);
 
@@ -73,34 +104,7 @@ public static class FileDiffer
 
 		foreach (List<string> pathsWithSameName in filenameGroups.Values)
 		{
-			if (pathsWithSameName.Count == 1)
-			{
-				// Single file with this name - create a group for it
-				string hash = FileHasher.ComputeFileHash(pathsWithSameName[0], fileSystem);
-				FileGroup group = new() { Hash = hash };
-				group.AddFilePath(pathsWithSameName[0]);
-				allGroups.Add(group);
-			}
-			else
-			{
-				// Multiple files with same name - group by content hash
-				Dictionary<string, FileGroup> hashGroups = [];
-
-				foreach (string filePath in pathsWithSameName)
-				{
-					string hash = FileHasher.ComputeFileHash(filePath, fileSystem);
-
-					if (!hashGroups.TryGetValue(hash, out FileGroup? group))
-					{
-						group = new FileGroup { Hash = hash };
-						hashGroups[hash] = group;
-					}
-
-					group.AddFilePath(filePath);
-				}
-
-				allGroups.AddRange(hashGroups.Values);
-			}
+			allGroups.AddRange(GroupReadableFilesByHash(pathsWithSameName, fileSystem, failures));
 		}
 
 		return allGroups.AsReadOnly();
@@ -117,11 +121,25 @@ public static class FileDiffer
 	{
 		Ensure.NotNull(filePaths);
 
-		Dictionary<string, FileGroup> groups = [];
+		return GroupReadableFilesByHash(filePaths, fileSystem, failures: null);
+	}
 
+	/// <summary>
+	/// Groups files by content hash, leaving out (and recording) any file that cannot be read.
+	/// </summary>
+	/// <param name="filePaths">The files to group.</param>
+	/// <param name="fileSystem">File system abstraction (null for the default filesystem).</param>
+	/// <param name="failures">Receives each file that could not be read; may be null.</param>
+	/// <returns>One group per distinct content hash, in the order each hash was first seen.</returns>
+	private static List<FileGroup> GroupReadableFilesByHash(IEnumerable<string> filePaths, IFileSystem? fileSystem, ICollection<FileHashFailure>? failures)
+	{
+		Dictionary<string, FileGroup> groups = [];
 		foreach (string filePath in filePaths)
 		{
-			string hash = FileHasher.ComputeFileHash(filePath, fileSystem);
+			if (!TryComputeFileHash(filePath, fileSystem, failures, out string hash))
+			{
+				continue;
+			}
 
 			if (!groups.TryGetValue(hash, out FileGroup? group))
 			{
@@ -133,6 +151,29 @@ public static class FileDiffer
 		}
 
 		return [.. groups.Values];
+	}
+
+	/// <summary>
+	/// Hashes a file, or records why it could not be read, the way the batch path's hashing phase does.
+	/// </summary>
+	/// <param name="filePath">The file to hash.</param>
+	/// <param name="fileSystem">File system abstraction (null for the default filesystem).</param>
+	/// <param name="failures">Receives the file if it cannot be read; may be null.</param>
+	/// <param name="hash">The file's hash, or an empty string if it could not be read.</param>
+	/// <returns>True if the file was hashed; false if it could not be read.</returns>
+	private static bool TryComputeFileHash(string filePath, IFileSystem? fileSystem, ICollection<FileHashFailure>? failures, out string hash)
+	{
+		try
+		{
+			hash = FileHasher.ComputeFileHash(filePath, fileSystem);
+			return true;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			failures?.Add(new FileHashFailure(filePath, ex.Message));
+			hash = string.Empty;
+			return false;
+		}
 	}
 
 	/// <summary>
