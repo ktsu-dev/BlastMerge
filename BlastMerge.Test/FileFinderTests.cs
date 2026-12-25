@@ -275,6 +275,43 @@ public class FileFinderTests : MockFileSystemTestBase
 	}
 
 	[TestMethod]
+	[DataRow("template-service", "temp*", "temp")]
+	[DataRow("robin/repo", "bin", "bin")]
+	[DataRow("bin/repo", "bin", "bin")]
+	[DataRow("objective-c", "obj", "obj")]
+	[DataRow("latest/repo", "test", "test")]
+	[DataRow("temp/repo", "*/temp/*", "temp")]
+	public void FindFiles_WithExclusionMatchingTheSearchRootOrAnAncestor_StillSearchesBelowIt(string rootPath, string exclusion, string excludedFolder)
+	{
+		// ktsu-dev/BlastMerge#72: a relative exclusion was matched against the absolute path, so one that matched
+		// the search root's own name, or an ancestor's, excluded every file
+		string root = Path.Join(TestDirectory, rootPath);
+		CreateFile(Path.Join(rootPath, "src", "a.txt"), "kept");
+		CreateFile(Path.Join(rootPath, "src", excludedFolder, "a.txt"), "excluded");
+
+		IReadOnlyCollection<string> files = FileFinder.FindFiles([root], root, "a.txt", [exclusion], MockFileSystem, null);
+
+		string[] found = [.. files.Select(file => Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'))];
+		CollectionAssert.AreEqual(new[] { "src/a.txt" }, found,
+			$"'{exclusion}' under '{rootPath}' should exclude only src/{excludedFolder}/. Found: {string.Join(", ", found)}");
+	}
+
+	[TestMethod]
+	public void FindFiles_WithAbsoluteExclusion_StillMatchesTheWholePath()
+	{
+		// An absolute pattern names a place on disk, so it is still matched against the full path (#72)
+		CreateFile(Path.Join("repo", "src", "a.txt"), "kept");
+		CreateFile(Path.Join("repo", "gen", "a.txt"), "excluded");
+		string root = Path.Join(TestDirectory, "repo");
+		string absoluteExclusion = Path.Join(root, "gen").Replace(Path.DirectorySeparatorChar, '/');
+
+		IReadOnlyCollection<string> files = FileFinder.FindFiles([root], root, "a.txt", [absoluteExclusion], MockFileSystem, null);
+
+		string[] found = [.. files.Select(file => Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'))];
+		CollectionAssert.AreEqual(new[] { "src/a.txt" }, found);
+	}
+
+	[TestMethod]
 	public void FindFiles_WithWildcardExclusion_ExcludesMatchingPaths()
 	{
 		// Arrange
