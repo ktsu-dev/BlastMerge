@@ -86,7 +86,7 @@ public class BatchProcessorUnmergedBinaryTests : MockFileSystemTestBase
 		PatternResult pattern = result.PatternResults.Single();
 		Assert.IsFalse(pattern.Success, $"A version still differs. Message: {pattern.Message}");
 		Assert.AreEqual("Merged 1 time, but 1 version is binary or not valid UTF-8 and left unmerged", pattern.Message);
-		CollectionAssert.AreEqual(new[] { legacy }, pattern.SkippedBinaryFiles.ToArray());
+		Assert.AreSequenceEqual([legacy], pattern.SkippedBinaryFiles);
 	}
 
 	[TestMethod]

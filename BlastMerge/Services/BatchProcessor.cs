@@ -529,9 +529,13 @@ public static partial class BatchProcessor
 	internal static string UnmergedBinaryMessage(int mergesDone, int unmergedVersions)
 	{
 		string versions = unmergedVersions == 1 ? "1 version is" : $"{unmergedVersions} versions are";
-		return mergesDone == 0
-			? $"Versions differ, but {versions} binary or not valid UTF-8, so none were merged"
-			: $"Merged {mergesDone} time{(mergesDone == 1 ? string.Empty : "s")}, but {versions} binary or not valid UTF-8 and left unmerged";
+		if (mergesDone == 0)
+		{
+			return $"Versions differ, but {versions} binary or not valid UTF-8, so none were merged";
+		}
+
+		string times = mergesDone == 1 ? "1 time" : $"{mergesDone} times";
+		return $"Merged {times}, but {versions} binary or not valid UTF-8 and left unmerged";
 	}
 
 	/// <summary>
