@@ -30,4 +30,15 @@ public record MergeCompletionResult(bool IsSuccessful, string? FinalMergedConten
 	/// Gets or sets the list of merge operations performed
 	/// </summary>
 	public IReadOnlyList<MergeOperationSummary> Operations { get; init; } = [];
+
+	/// <summary>
+	/// Gets the number of differing versions that were left unmerged because their content is binary or not
+	/// valid UTF-8, when the run stopped for want of a mergeable pair
+	/// </summary>
+	public int UnmergedBinaryVersions { get; init; }
+
+	/// <summary>
+	/// Gets the files of the versions counted by <see cref="UnmergedBinaryVersions"/>
+	/// </summary>
+	public IReadOnlyList<string> UnmergedBinaryFiles { get; init; } = [];
 }

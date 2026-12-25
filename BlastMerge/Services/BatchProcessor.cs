@@ -521,6 +521,20 @@ public static partial class BatchProcessor
 	}
 
 	/// <summary>
+	/// Describes a merge that left versions unmerged because their content is binary or not valid UTF-8.
+	/// </summary>
+	/// <param name="mergesDone">The number of merges that were written.</param>
+	/// <param name="unmergedVersions">The number of versions left unmerged.</param>
+	/// <returns>The pattern result message.</returns>
+	internal static string UnmergedBinaryMessage(int mergesDone, int unmergedVersions)
+	{
+		string versions = unmergedVersions == 1 ? "1 version is" : $"{unmergedVersions} versions are";
+		return mergesDone == 0
+			? $"Versions differ, but {versions} binary or not valid UTF-8, so none were merged"
+			: $"Merged {mergesDone} time{(mergesDone == 1 ? string.Empty : "s")}, but {versions} binary or not valid UTF-8 and left unmerged";
+	}
+
+	/// <summary>
 	/// Processes a single resolution item, handling user interaction only for merge items.
 	/// </summary>
 	private static PatternResult ProcessResolutionItem(
@@ -565,6 +579,18 @@ public static partial class BatchProcessor
 				result.MergeResult = mergeResult;
 				result.Success = mergeResult.IsSuccessful;
 				result.Message = mergeResult.IsSuccessful ? MergeCompletedSuccessfullyMessage : $"Merge failed: {mergeResult.OriginalFileName}";
+				if (mergeResult.IsSuccessful && mergeResult.UnmergedBinaryVersions > 0)
+				{
+					// Versions that are binary or not valid UTF-8 were left as they are, so the files still differ:
+					// that is not a completed merge (ktsu-dev/BlastMerge#104)
+					result.Success = false;
+					result.Message = UnmergedBinaryMessage(mergeResult.TotalMergeOperations, mergeResult.UnmergedBinaryVersions);
+					foreach (string binaryFile in mergeResult.UnmergedBinaryFiles)
+					{
+						result.SkippedBinaryFiles.Add(binaryFile);
+					}
+				}
+
 				break;
 			default:
 				break;
