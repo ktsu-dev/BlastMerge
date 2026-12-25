@@ -42,23 +42,24 @@ public class FileFinderCoverageTests : MockFileSystemTestBase
 	}
 
 	/// <summary>
-	/// A root that matches an exclusion pattern is not searched at all.
+	/// A relative pattern naming the search root doesn't exclude it: relative patterns are matched below the
+	/// root (ktsu-dev/BlastMerge#72). An absolute pattern naming the root still excludes the whole search.
 	/// </summary>
 	[TestMethod]
-	public void FindFiles_WithExclusions_ExcludedRoot_ReturnsEmpty()
+	public void FindFiles_WithExclusions_RootNamedByPattern_IsExcludedOnlyByAnAbsolutePattern()
 	{
 		string root = CreateDirectory("excludedroot");
 		CreateFile(Path.Join("excludedroot", "file.txt"), "x");
 		CreateFile(Path.Join("excludedroot", "nested", "file.txt"), "y");
-		IReadOnlyCollection<string> exclusions = ["excludedroot"];
-		IReadOnlyCollection<string> noExclusions = [];
+		IReadOnlyCollection<string> relativeExclusions = ["excludedroot"];
+		IReadOnlyCollection<string> absoluteExclusions = [Path.GetFullPath(root).Replace(Path.DirectorySeparatorChar, '/')];
 		List<string> reported = [];
 
-		IReadOnlyCollection<string> excluded = FileFinder.FindFiles(root, "file.txt", exclusions, reported.Add);
+		IReadOnlyCollection<string> excluded = FileFinder.FindFiles(root, "file.txt", absoluteExclusions, reported.Add);
 
 		Assert.IsEmpty(excluded);
 		Assert.IsEmpty(reported);
-		Assert.HasCount(2, FileFinder.FindFiles(root, "file.txt", noExclusions, progressCallback: null));
+		Assert.HasCount(2, FileFinder.FindFiles(root, "file.txt", relativeExclusions, progressCallback: null));
 	}
 
 	/// <summary>

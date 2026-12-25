@@ -169,7 +169,7 @@ public static class FileFinder
 		result.AddRange(PathIdentity.DistinctFiles(
 			directoriesToSearch
 				.Where(fileSystem.Directory.Exists)
-				.SelectMany(searchPath => FindFilesWithExclusions(searchPath, fileName, pathExclusionPatterns, fileSystem, progressCallback)),
+				.SelectMany(searchPath => FindFilesWithExclusions(searchPath, searchPath, fileName, pathExclusionPatterns, fileSystem, progressCallback)),
 			fileSystem));
 
 		return result.AsReadOnly();
@@ -188,18 +188,21 @@ public static class FileFinder
 		string fileName,
 		IReadOnlyCollection<string> pathExclusionPatterns,
 		Action<string>? progressCallback) =>
-		FindFilesWithExclusions(rootDirectory, NormalizePattern(fileName), pathExclusionPatterns, FileSystemProvider.Current, progressCallback);
+		FindFilesWithExclusions(rootDirectory, rootDirectory, NormalizePattern(fileName), pathExclusionPatterns, FileSystemProvider.Current, progressCallback);
 
 	/// <summary>
 	/// Recursively finds all files with the specified filename, applying exclusion patterns with progress reporting
 	/// </summary>
-	/// <param name="rootDirectory">The root directory to search from</param>
+	/// <param name="searchRoot">The search path the search started from. Relative exclusion patterns are matched
+	/// against paths below it, never against the directories above it or the search path itself (#72).</param>
+	/// <param name="rootDirectory">The directory to search from</param>
 	/// <param name="fileName">The filename to search for</param>
 	/// <param name="pathExclusionPatterns">Path patterns to exclude from the search</param>
 	/// <param name="fileSystem">File system abstraction</param>
 	/// <param name="progressCallback">Optional callback to report discovered file paths</param>
 	/// <returns>A list of full file paths</returns>
 	private static ReadOnlyCollection<string> FindFilesWithExclusions(
+		string searchRoot,
 		string rootDirectory,
 		string fileName,
 		IReadOnlyCollection<string> pathExclusionPatterns,
@@ -211,13 +214,13 @@ public static class FileFinder
 		try
 		{
 			// Check if this directory should be excluded
-			if (ShouldExcludePath(rootDirectory, pathExclusionPatterns))
+			if (ShouldExcludePath(searchRoot, rootDirectory, pathExclusionPatterns))
 			{
 				return new ReadOnlyCollection<string>(result);
 			}
 
-			ProcessCurrentDirectory(rootDirectory, fileName, pathExclusionPatterns, fileSystem, progressCallback, result);
-			ProcessSubdirectories(rootDirectory, fileName, pathExclusionPatterns, fileSystem, progressCallback, result);
+			ProcessCurrentDirectory(searchRoot, rootDirectory, fileName, pathExclusionPatterns, fileSystem, progressCallback, result);
+			ProcessSubdirectories(searchRoot, rootDirectory, fileName, pathExclusionPatterns, fileSystem, progressCallback, result);
 		}
 		catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException or IOException)
 		{
@@ -231,6 +234,7 @@ public static class FileFinder
 	/// Processes files in the current directory
 	/// </summary>
 	private static void ProcessCurrentDirectory(
+		string searchRoot,
 		string rootDirectory,
 		string fileName,
 		IReadOnlyCollection<string> pathExclusionPatterns,
@@ -240,7 +244,7 @@ public static class FileFinder
 	{
 		string[] filesInCurrentDir = fileSystem.Directory.GetFiles(rootDirectory, fileName, SearchOption.TopDirectoryOnly);
 
-		foreach (string file in filesInCurrentDir.Where(file => !ShouldExcludePath(file, pathExclusionPatterns)))
+		foreach (string file in filesInCurrentDir.Where(file => !ShouldExcludePath(searchRoot, file, pathExclusionPatterns)))
 		{
 			result.Add(file);
 			progressCallback?.Invoke(file);
@@ -251,6 +255,7 @@ public static class FileFinder
 	/// Processes subdirectories recursively
 	/// </summary>
 	private static void ProcessSubdirectories(
+		string searchRoot,
 		string rootDirectory,
 		string fileName,
 		IReadOnlyCollection<string> pathExclusionPatterns,
@@ -258,11 +263,11 @@ public static class FileFinder
 		Action<string>? progressCallback,
 		List<string> result)
 	{
-		foreach (string directory in fileSystem.Directory.GetDirectories(rootDirectory).Where(dir => !ShouldSkipDirectory(dir, pathExclusionPatterns, fileSystem)))
+		foreach (string directory in fileSystem.Directory.GetDirectories(rootDirectory).Where(dir => !ShouldSkipDirectory(searchRoot, dir, pathExclusionPatterns, fileSystem)))
 		{
 			try
 			{
-				ReadOnlyCollection<string> filesInSubDir = FindFilesWithExclusions(directory, fileName, pathExclusionPatterns, fileSystem, progressCallback);
+				ReadOnlyCollection<string> filesInSubDir = FindFilesWithExclusions(searchRoot, directory, fileName, pathExclusionPatterns, fileSystem, progressCallback);
 				result.AddRange(filesInSubDir);
 			}
 			catch (UnauthorizedAccessException)
@@ -279,8 +284,8 @@ public static class FileFinder
 	/// <summary>
 	/// Determines if a directory should be skipped
 	/// </summary>
-	private static bool ShouldSkipDirectory(string directory, IReadOnlyCollection<string> pathExclusionPatterns, IFileSystem fileSystem) =>
-		IsVersionControlMetadata(directory) || IsLinkedDirectory(directory, fileSystem) || IsGitSubmodule(directory, fileSystem) || ShouldExcludePath(directory, pathExclusionPatterns);
+	private static bool ShouldSkipDirectory(string searchRoot, string directory, IReadOnlyCollection<string> pathExclusionPatterns, IFileSystem fileSystem) =>
+		IsVersionControlMetadata(directory) || IsLinkedDirectory(directory, fileSystem) || IsGitSubmodule(directory, fileSystem) || ShouldExcludePath(searchRoot, directory, pathExclusionPatterns);
 
 	/// <summary>
 	/// Determines if a directory is a symbolic link or a junction. The search never follows one, as
@@ -337,13 +342,43 @@ public static class FileFinder
 	/// <summary>
 	/// Determines if a path should be excluded based on exclusion patterns
 	/// </summary>
+	/// <remarks>
+	/// A relative pattern is matched against the path below the search root it was found under, so where the
+	/// search root sits on disk can't exclude it: <c>temp*</c> under <c>~/work/template-service</c>, or <c>bin</c>
+	/// under <c>/home/robin/repo</c>, used to exclude every file (#72). An absolute pattern still names the
+	/// whole path it was written as.
+	/// </remarks>
+	/// <param name="searchRoot">The search path the path was found under</param>
 	/// <param name="path">The path to check</param>
 	/// <param name="exclusionPatterns">The exclusion patterns to match against</param>
 	/// <returns>True if the path should be excluded, false otherwise</returns>
-	private static bool ShouldExcludePath(string path, IReadOnlyCollection<string> exclusionPatterns) =>
-		PathExclusionMatcher.IsExcluded(
-			Path.GetFullPath(path).Replace(Path.DirectorySeparatorChar, '/'),
+	private static bool ShouldExcludePath(string searchRoot, string path, IReadOnlyCollection<string> exclusionPatterns)
+	{
+		string fullPath = Path.GetFullPath(path);
+		string relativePath = Path.GetRelativePath(Path.GetFullPath(searchRoot), fullPath);
+		if (relativePath == "." || relativePath == ".." || relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(relativePath))
+		{
+			// The search root itself, or (never expected) a path outside it, has no part below the root
+			relativePath = string.Empty;
+		}
+
+		return PathExclusionMatcher.IsExcluded(
+			ToMatcherPath(fullPath),
+			relativePath.Length == 0 ? null : ToMatcherPath(relativePath),
 			exclusionPatterns);
+	}
+
+	/// <summary>
+	/// Converts a path to the form <see cref="PathExclusionMatcher"/> matches: rooted, with <c>/</c> as its separator.
+	/// A relative path is rooted at <c>/</c>.
+	/// </summary>
+	/// <param name="path">A full path, or a path relative to a search root</param>
+	/// <returns>The path in matcher form</returns>
+	private static string ToMatcherPath(string path)
+	{
+		string normalized = path.Replace(Path.DirectorySeparatorChar, '/');
+		return Path.IsPathRooted(path) ? normalized : "/" + normalized;
+	}
 
 	/// <summary>
 	/// Determines if a directory is a git submodule
