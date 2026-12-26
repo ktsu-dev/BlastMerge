@@ -162,7 +162,9 @@ public static class FileFinder
 		List<string> result = [];
 
 		// Use search paths if provided, otherwise use the root directory
-		IEnumerable<string> directoriesToSearch = searchPaths.Count > 0 ? searchPaths : [rootDirectory];
+		IEnumerable<string> directoriesToSearch = searchPaths.Count > 0
+			? ResolveSearchPaths(searchPaths, rootDirectory, fileSystem)
+			: [rootDirectory];
 
 		// Overlapping search paths find the same file more than once, and under a different spelling when the
 		// paths are written differently, so files are told apart by their full path
@@ -173,6 +175,30 @@ public static class FileFinder
 			fileSystem));
 
 		return result.AsReadOnly();
+	}
+
+	/// <summary>
+	/// Resolves a batch's search paths to full paths. A relative search path is taken relative to
+	/// <paramref name="rootDirectory"/>, the directory the batch was run against, so the files a batch
+	/// finds do not depend on the directory blastmerge was launched from.
+	/// </summary>
+	/// <param name="searchPaths">The search paths, absolute or relative.</param>
+	/// <param name="rootDirectory">The directory relative search paths are resolved against.</param>
+	/// <param name="fileSystem">File system abstraction (optional, defaults to FileSystemProvider.Current)</param>
+	/// <returns>The search paths as full paths, in the order given.</returns>
+	public static IReadOnlyList<string> ResolveSearchPaths(
+		IReadOnlyCollection<string> searchPaths,
+		string rootDirectory,
+		IFileSystem? fileSystem = null)
+	{
+		Ensure.NotNull(searchPaths);
+		Ensure.NotNull(rootDirectory);
+
+		fileSystem ??= FileSystemProvider.Current;
+		string root = fileSystem.Path.GetFullPath(rootDirectory);
+
+		// Path.Combine returns the second path unchanged when it is rooted, so absolute paths pass through
+		return [.. searchPaths.Select(searchPath => fileSystem.Path.GetFullPath(fileSystem.Path.Combine(root, searchPath)))];
 	}
 
 	/// <summary>

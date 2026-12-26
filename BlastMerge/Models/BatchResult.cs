@@ -25,6 +25,12 @@ public class BatchResult
 	public Collection<PatternResult> PatternResults { get; init; } = [];
 
 	/// <summary>
+	/// Gets the batch's search paths that did not exist when it ran, as full paths. They were not
+	/// searched, so nothing was synced into them.
+	/// </summary>
+	public Collection<string> MissingSearchPaths { get; init; } = [];
+
+	/// <summary>
 	/// Gets or sets the total number of patterns processed
 	/// </summary>
 	public int TotalPatternsProcessed { get; set; }
