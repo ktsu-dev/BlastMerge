@@ -99,6 +99,11 @@ public static partial class BatchProcessor
 			return result;
 		}
 
+		if (!CheckSearchPaths(batch, directory, fileSystem, result, progressCallback: null))
+		{
+			return result;
+		}
+
 		foreach (string pattern in batch.FilePatterns)
 		{
 			// Check if user wants to skip this pattern (if callback provided)
@@ -154,6 +159,7 @@ public static partial class BatchProcessor
 			result.Summary = $"Batch completed with {failedPatterns} failed patterns. Processed {result.SuccessfulPatterns}/{result.TotalPatternsProcessed} patterns.";
 		}
 
+		AppendMissingSearchPaths(result);
 		return result;
 	}
 
@@ -204,6 +210,11 @@ public static partial class BatchProcessor
 		{
 			result.Success = false;
 			result.Summary = $"Directory does not exist: {directory}";
+			return result;
+		}
+
+		if (!CheckSearchPaths(batch, directory, fileSystem, result, progressCallback))
+		{
 			return result;
 		}
 
@@ -335,6 +346,62 @@ public static partial class BatchProcessor
 		{
 			int failedPatterns = result.TotalPatternsProcessed - result.SuccessfulPatterns;
 			result.Summary = $"Batch completed with {failedPatterns} failed patterns. Processed {result.SuccessfulPatterns}/{result.TotalPatternsProcessed} patterns.";
+		}
+
+		AppendMissingSearchPaths(result);
+	}
+
+	/// <summary>
+	/// Records the batch's search paths that do not exist (ktsu-dev/BlastMerge#103). They are skipped,
+	/// but named in <see cref="BatchResult.MissingSearchPaths"/>, in the summary and through
+	/// <paramref name="progressCallback"/>, so a path that was moved or renamed is not silently left out
+	/// of a sync. A batch none of whose search paths exist fails, since it can sync nothing.
+	/// </summary>
+	/// <param name="batch">The batch configuration.</param>
+	/// <param name="directory">The directory the batch runs against, which relative search paths are resolved against.</param>
+	/// <param name="fileSystem">File system abstraction.</param>
+	/// <param name="result">The batch result to record the missing paths in.</param>
+	/// <param name="progressCallback">Optional callback to warn about each missing path.</param>
+	/// <returns><see langword="false"/> if the batch has search paths and none of them exist.</returns>
+	private static bool CheckSearchPaths(
+		BatchConfiguration batch,
+		string directory,
+		IFileSystem fileSystem,
+		BatchResult result,
+		Action<string>? progressCallback)
+	{
+		if (batch.SearchPaths.Count == 0)
+		{
+			return true;
+		}
+
+		IReadOnlyList<string> searchPaths = FileFinder.ResolveSearchPaths(batch.SearchPaths, directory, fileSystem);
+
+		foreach (string searchPath in searchPaths.Where(path => !fileSystem.Directory.Exists(path)).Distinct(StringComparer.Ordinal))
+		{
+			result.MissingSearchPaths.Add(searchPath);
+			progressCallback?.Invoke($"⚠️ Search path not found, skipped: {searchPath}");
+		}
+
+		if (result.MissingSearchPaths.Count < searchPaths.Distinct(StringComparer.Ordinal).Count())
+		{
+			return true;
+		}
+
+		result.Success = false;
+		result.Summary = $"None of the batch's search paths exist: {string.Join(", ", result.MissingSearchPaths)}";
+		return false;
+	}
+
+	/// <summary>
+	/// Adds the search paths that were skipped because they do not exist to the batch summary.
+	/// </summary>
+	/// <param name="result">The batch result to complete.</param>
+	private static void AppendMissingSearchPaths(BatchResult result)
+	{
+		if (result.MissingSearchPaths.Count > 0)
+		{
+			result.Summary = $"{result.Summary} Search paths not found, skipped: {string.Join(", ", result.MissingSearchPaths)}";
 		}
 	}
 
