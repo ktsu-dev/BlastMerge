@@ -705,7 +705,10 @@ public class BatchOperationsMenuHandler(ApplicationService applicationService) :
 				{
 					break;
 				}
-				patterns.Add(pattern.Trim());
+
+				// Same check as the create flow, so editing cannot save a pattern that names a folder
+				// and then silently finds nothing (ktsu-dev/BlastMerge#86)
+				TryAddPattern(patterns, pattern);
 			}
 
 			if (patterns.Count == 0)
@@ -1167,6 +1170,14 @@ public class BatchOperationsMenuHandler(ApplicationService applicationService) :
 				continue;
 			}
 
+			string? folderPattern = NormalizeImportedPatterns(batch);
+			if (folderPattern != null)
+			{
+				AnsiConsole.MarkupLineInterpolated($"[red]Skipping invalid batch: {batch.Name} (pattern '{folderPattern}' contains a directory separator; patterns match file names only)[/]");
+				results.ErrorCount++;
+				continue;
+			}
+
 			if (HandleExistingBatch(batch))
 			{
 				results.SkipCount++;
@@ -1186,6 +1197,26 @@ public class BatchOperationsMenuHandler(ApplicationService applicationService) :
 		}
 
 		return results;
+	}
+
+	/// <summary>
+	/// Normalises an imported batch's file patterns the way the create flow does, so <c>**/*.cs</c> is
+	/// stored as <c>*.cs</c>, and finds any pattern that still names a folder (ktsu-dev/BlastMerge#86).
+	/// </summary>
+	/// <param name="batch">The imported batch, whose patterns are normalised in place when all are valid.</param>
+	/// <returns>The first pattern that contains a directory separator, or <see langword="null"/> if every pattern is valid.</returns>
+	internal static string? NormalizeImportedPatterns(BatchConfiguration batch)
+	{
+		Ensure.NotNull(batch);
+
+		string? invalid = batch.FilePatterns.FirstOrDefault(p => !FileFinder.IsValidPattern(p.Trim()));
+		if (invalid != null)
+		{
+			return invalid;
+		}
+
+		batch.FilePatterns = [.. batch.FilePatterns.Select(p => FileFinder.NormalizePattern(p.Trim()))];
+		return null;
 	}
 
 	/// <summary>
