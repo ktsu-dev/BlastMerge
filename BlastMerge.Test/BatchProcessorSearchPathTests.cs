@@ -21,12 +21,12 @@ public class BatchProcessorSearchPathTests : MockFileSystemTestBase
 
 	protected override void InitializeFileSystem()
 	{
-		batchDirectory = Path.Combine(TestDirectory, "repos");
-		present = Path.Combine(batchDirectory, "a");
-		missing = Path.Combine(batchDirectory, "b");
+		batchDirectory = Path.Join(TestDirectory, "repos");
+		present = Path.Join(batchDirectory, "a");
+		missing = Path.Join(batchDirectory, "b");
 
-		MockFileSystem.AddFile(Path.Combine(present, "one", "file.txt"), new("one"));
-		MockFileSystem.AddFile(Path.Combine(present, "two", "file.txt"), new("two"));
+		MockFileSystem.AddFile(Path.Join(present, "one", "file.txt"), new("one"));
+		MockFileSystem.AddFile(Path.Join(present, "two", "file.txt"), new("two"));
 	}
 
 	private static BatchConfiguration Batch(params string[] searchPaths) => new()
@@ -72,7 +72,7 @@ public class BatchProcessorSearchPathTests : MockFileSystemTestBase
 	[TestMethod]
 	public void DiscretePhases_EverySearchPathMissing_Fails()
 	{
-		BatchResult result = RunDiscrete(Batch(missing, Path.Combine(batchDirectory, "c")));
+		BatchResult result = RunDiscrete(Batch(missing, Path.Join(batchDirectory, "c")));
 
 		Assert.IsFalse(result.Success, "a batch that can search none of its paths has not synced anything");
 		StringAssert.Contains(result.Summary, missing);
@@ -100,8 +100,8 @@ public class BatchProcessorSearchPathTests : MockFileSystemTestBase
 	[TestMethod]
 	public void RelativeSearchPath_ResolvesAgainstTheBatchDirectory_NotTheCurrentDirectory()
 	{
-		string elsewhere = Path.Combine(TestDirectory, "elsewhere");
-		MockFileSystem.AddFile(Path.Combine(elsewhere, "a", "decoy", "file.txt"), new("decoy"));
+		string elsewhere = Path.Join(TestDirectory, "elsewhere");
+		MockFileSystem.AddFile(Path.Join(elsewhere, "a", "decoy", "file.txt"), new("decoy"));
 		MockFileSystem.Directory.SetCurrentDirectory(elsewhere);
 
 		BatchResult result = RunDiscrete(Batch("a"));
