@@ -280,4 +280,43 @@ public class PathExclusionMatcherTests
 		Assert.ThrowsExactly<ArgumentNullException>(() => PathExclusionMatcher.IsExcluded(null!, []));
 		Assert.ThrowsExactly<ArgumentNullException>(() => PathExclusionMatcher.IsExcluded("/work/file.txt", null!));
 	}
+	// TextFilter splits a filter on whitespace and reads a piece starting with -, +, ! or ^ as an
+	// operator, so a pattern with a space was never matched as one glob: "* - Copy*" became "*" and
+	// "copy*", and excluded nothing, or everything once "*" crossed "/" (ktsu-dev/BlastMerge#109).
+	[TestMethod]
+	[DataRow("/work/src/Program - Copy.cs", "* - Copy*")]
+	[DataRow("/work/src/Program - Copy (2).cs", "* - Copy*")]
+	[DataRow("/work/src/Copy of Program.cs", "Copy of *")]
+	[DataRow("/work/My Docs/a.txt", "*/My Docs/*")]
+	[DataRow("/work/My Docs/sub/a.txt", "*/My Docs/*")]
+	[DataRow("/work/src/a +b.cs", "* +b.cs")]
+	[DataRow("/work/src/a !b.cs", "* !b.cs")]
+	[DataRow("/work/src/a ^b.cs", "* ^b.cs")]
+	[DataRow("/work/src/a\tb.cs", "a\tb*")]
+	public void Matches_PatternWithSpace_MatchesAsOneGlob(string path, string pattern) =>
+		Assert.IsTrue(PathExclusionMatcher.Matches(path, pattern),
+			$"'{pattern}' should exclude '{path}'.");
+
+	[TestMethod]
+	[DataRow("/work/src/Program.cs", "* - Copy*")]
+	[DataRow("/work/src/Program-Copy.cs", "* - Copy*")]
+	[DataRow("/work/src/Program.cs", "Copy of *")]
+	[DataRow("/work/src/Copy of", "Copy of *")]
+	[DataRow("/work/src/Copyof Program.cs", "Copy of *")]
+	[DataRow("/work/MyDocs/a.txt", "*/My Docs/*")]
+	[DataRow("/work/src/a.txt", "*/My Docs/*")]
+	[DataRow("/work/src/a b.cs", "a\tb*")]
+	[DataRow("/work/src/ab.cs", "* +b.cs")]
+	[DataRow("/work/src/b.cs", "* !b.cs")]
+	public void Matches_PatternWithSpace_DoesNotMatchOtherPaths(string path, string pattern) =>
+		Assert.IsFalse(PathExclusionMatcher.Matches(path, pattern),
+			$"'{pattern}' must not exclude '{path}'.");
+
+	[TestMethod]
+	public void Matches_PatternWithSpace_KeepsQuestionMarkToOneCharacter()
+	{
+		Assert.IsTrue(PathExclusionMatcher.Matches("/work/src/a b.cs", "a?b.cs"),
+			"A space in the path is still one character for '?'.");
+		Assert.IsTrue(PathExclusionMatcher.Matches("/work/src/a b.cs", "a b.?s"));
+	}
 }
