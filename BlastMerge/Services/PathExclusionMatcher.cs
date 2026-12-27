@@ -43,6 +43,37 @@ internal static class PathExclusionMatcher
 	}
 
 	/// <summary>
+	/// Determines whether a path found under a search root is excluded by any of the given patterns.
+	/// </summary>
+	/// <remarks>
+	/// A relative pattern is matched against <paramref name="pathBelowRoot"/> only, so the directories above the
+	/// search root, and the search root itself, can never match it (ktsu-dev/BlastMerge#72). An absolute pattern
+	/// is matched against <paramref name="fullPath"/>, where it is anchored.
+	/// </remarks>
+	/// <param name="fullPath">The full path, rooted and using <c>/</c> as its separator.</param>
+	/// <param name="pathBelowRoot">The part of the path below the search root, rooted at <c>/</c>, or
+	/// <see langword="null"/> for the search root itself.</param>
+	/// <param name="exclusionPatterns">The exclusion patterns to match against. Blank patterns are ignored.</param>
+	/// <returns><see langword="true"/> if any pattern matches the path; otherwise <see langword="false"/>.</returns>
+	public static bool IsExcluded(string fullPath, string? pathBelowRoot, IReadOnlyCollection<string> exclusionPatterns)
+	{
+		Ensure.NotNull(fullPath);
+		Ensure.NotNull(exclusionPatterns);
+
+		return exclusionPatterns.Any(pattern => IsAbsolutePattern(pattern)
+			? Matches(fullPath, pattern)
+			: pathBelowRoot is not null && Matches(pathBelowRoot, pattern));
+	}
+
+	/// <summary>
+	/// Whether an exclusion pattern names a rooted path, once its backslashes and leading <c>./</c> are normalized.
+	/// </summary>
+	/// <param name="pattern">The exclusion pattern.</param>
+	/// <returns><see langword="true"/> for a pattern starting with <c>/</c> or a drive root.</returns>
+	private static bool IsAbsolutePattern(string pattern) =>
+		!string.IsNullOrWhiteSpace(pattern) && IsAbsolute(StripLeadingCurrentDirectory(pattern.Replace('\\', '/')));
+
+	/// <summary>
 	/// Determines whether a path matches a single exclusion pattern.
 	/// </summary>
 	/// <param name="normalizedPath">The path to test, rooted and using <c>/</c> as its separator.</param>
