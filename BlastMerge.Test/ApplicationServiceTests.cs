@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
+using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using ktsu.BlastMerge.Contracts;
 using ktsu.BlastMerge.Services;
@@ -52,6 +53,11 @@ public class ApplicationServiceTests : MockFileSystemTestBase
 		{
 			// Test implementation - no-op
 		}
+
+		public List<string> ReportedUnreadable { get; } = [];
+
+		protected override void ReportUnreadableFiles(IReadOnlyCollection<string> failures) =>
+			ReportedUnreadable.AddRange(failures);
 
 		// Expose protected methods for testing
 		public void TestValidateDirectoryAndFileName(string directory, string fileName)
@@ -176,6 +182,25 @@ public class ApplicationServiceTests : MockFileSystemTestBase
 		{
 			Assert.AreEqual(1, group.Count, "Each group should contain exactly one file since all files have different names");
 		}
+	}
+
+	/// <summary>
+	/// A matching file that cannot be read, here one locked by another process, is left out of the
+	/// groups and reported, and the readable files are still compared (ktsu-dev/BlastMerge#98).
+	/// </summary>
+	[TestMethod]
+	public void CompareFiles_WithAnUnreadableFile_SkipsAndReportsIt()
+	{
+		string locked = MockFileSystem.Path.Combine(_testDirectory, "locked.txt");
+		MockFileSystem.AddFile(locked, new MockFileData("Locked") { AllowedFileShare = FileShare.None });
+
+		IReadOnlyDictionary<string, IReadOnlyCollection<string>> result =
+			_applicationService.CompareFiles(_testDirectory, "*.txt");
+
+		Assert.HasCount(3, result);
+		Assert.DoesNotContain(locked, result.Values.SelectMany(group => group));
+		Assert.HasCount(1, _applicationService.ReportedUnreadable);
+		Assert.StartsWith($"{locked}: ", _applicationService.ReportedUnreadable[0]);
 	}
 
 	/// <summary>

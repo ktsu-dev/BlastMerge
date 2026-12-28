@@ -74,6 +74,24 @@ public class ConsoleApplicationService : ApplicationService
 	}
 
 	/// <summary>
+	/// Lists the matching files that could not be read and were left out of the comparison
+	/// (ktsu-dev/BlastMerge#98).
+	/// </summary>
+	/// <param name="failures">One entry per file that could not be read, giving its path and why.</param>
+	protected override void ReportUnreadableFiles(IReadOnlyCollection<string> failures)
+	{
+		Ensure.NotNull(failures);
+
+		AnsiConsole.MarkupLineInterpolated($"[yellow]⚠️ Skipped {failures.Count} unreadable file(s):[/]");
+		foreach (string failure in failures)
+		{
+			AnsiConsole.MarkupLineInterpolated($"[yellow]  • {failure}[/]");
+		}
+
+		AnsiConsole.WriteLine();
+	}
+
+	/// <summary>
 	/// Reports that <see cref="ProcessFiles"/> found nothing to compare. In interactive mode the next
 	/// menu clears the screen, so the warning waits for a key there; a command-line run never waits.
 	/// </summary>

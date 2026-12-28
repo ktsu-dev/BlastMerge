@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
+using System.Linq;
 using ktsu.BlastMerge.Contracts;
 using ktsu.BlastMerge.Models;
 
@@ -91,7 +92,12 @@ public abstract class ApplicationService(IFileSystem? fileSystem = null) : IAppl
 		ValidateDirectoryAndFileName(directory, fileName);
 
 		IReadOnlyCollection<string> filePaths = FileFinder.FindFiles(directory, fileName, FileSystem);
-		IReadOnlyCollection<FileGroup> fileGroups = FileDiffer.GroupFilesByHash(filePaths, FileSystem);
+		List<FileHashFailure> unreadable = [];
+		IReadOnlyCollection<FileGroup> fileGroups = FileDiffer.GroupFilesByHash(filePaths, FileSystem, unreadable);
+		if (unreadable.Count > 0)
+		{
+			ReportUnreadableFiles([.. unreadable.Select(failure => $"{failure.FilePath}: {failure.ErrorMessage}")]);
+		}
 
 		// Convert FileGroup collection to Dictionary<string, IReadOnlyCollection<string>>
 		// Use a combination of hash and index to ensure unique keys
@@ -104,6 +110,16 @@ public abstract class ApplicationService(IFileSystem? fileSystem = null) : IAppl
 		}
 
 		return result.AsReadOnly();
+	}
+
+	/// <summary>
+	/// Reports the files <see cref="CompareFiles"/> could not read and left out of every group, such as a
+	/// dangling symlink or a file another process has locked (ktsu-dev/BlastMerge#98).
+	/// </summary>
+	/// <remarks>This implementation does nothing. Override it to show the skipped files.</remarks>
+	/// <param name="failures">One entry per file that could not be read, giving its path and why.</param>
+	protected virtual void ReportUnreadableFiles(IReadOnlyCollection<string> failures)
+	{
 	}
 
 	/// <summary>
