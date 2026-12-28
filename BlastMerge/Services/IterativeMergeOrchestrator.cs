@@ -58,12 +58,19 @@ public static class IterativeMergeOrchestrator
 				// point were written to disk and are in the Operations table, so they are counted and reported.
 				int mergesDone = mergeCount - 1;
 
+				// The versions that are binary or not valid UTF-8 are reported, so a caller can say they still
+				// differ rather than report them as merged (ktsu-dev/BlastMerge#104)
+				List<FileGroup> binaryGroups = [.. remainingGroups.Where(group =>
+					group.FilePaths.Count > 0 && BinaryContentDetector.IsBinaryFileContent(group.FilePaths.First(), fileSystem))];
+
 				return new MergeCompletionResult(true, null, 0, NoMergeablePairMessage(mergesDone))
 				{
 					TotalMergeOperations = mergesDone,
 					InitialFileGroups = initialFileGroups,
 					TotalFilesMerged = totalFilesMerged,
-					Operations = operations.AsReadOnly()
+					Operations = operations.AsReadOnly(),
+					UnmergedBinaryVersions = binaryGroups.Count,
+					UnmergedBinaryFiles = [.. binaryGroups.SelectMany(group => group.FilePaths)]
 				};
 			}
 
