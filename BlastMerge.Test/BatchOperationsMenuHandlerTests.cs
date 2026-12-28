@@ -468,6 +468,31 @@ public class BatchOperationsMenuHandlerTests : ConsoleTestBase
 	}
 
 	/// <summary>
+	/// Editing validates patterns the way creating does: one that names a folder is rejected with
+	/// the create flow's message, and a leading <c>**/</c> is stripped (ktsu-dev/BlastMerge#86).
+	/// </summary>
+	[TestMethod]
+	public void Edit_PatternNamingAFolder_IsRejectedAndGlobstarIsStripped()
+	{
+		SaveBatch("Code", "README.md");
+
+		Manage(Edit, () =>
+		{
+			SelectIndex(0);
+			Answer(string.Empty);
+			Answer("y", "src/*.cs", "**/*.cs", string.Empty);
+			Answer("n", "n");
+			Answer(string.Empty, string.Empty);
+			PressAnyKey();
+		});
+
+		BatchConfiguration? batch = AppDataBatchManager.LoadBatch("Code");
+		Assert.IsNotNull(batch);
+		Assert.AreSequenceEqual(["*.cs"], batch.FilePatterns);
+		StringAssert.Contains(Output, "Patterns match file names only");
+	}
+
+	/// <summary>
 	/// Editing that keeps the defaults, and enters no replacement patterns, leaves the batch as it was.
 	/// </summary>
 	[TestMethod]
@@ -902,6 +927,34 @@ public class BatchOperationsMenuHandlerTests : ConsoleTestBase
 		StringAssert.Contains(Output, "Skipped existing batch: Kept");
 		StringAssert.Contains(Output, "Imported: 2");
 		StringAssert.Contains(Output, "Skipped: 1");
+		StringAssert.Contains(Output, "Errors: 1");
+	}
+
+	/// <summary>
+	/// An imported batch with a pattern that names a folder is rejected by name instead of being
+	/// saved as a batch that silently finds nothing, and a leading <c>**/</c> is stripped from the
+	/// patterns of the batches that do import (ktsu-dev/BlastMerge#86).
+	/// </summary>
+	[TestMethod]
+	public void Import_PatternNamingAFolder_RejectsThatBatchAndNormalisesTheRest()
+	{
+		string path = WriteFile("folder-patterns.json", """
+			[
+				{ "name": "Folders", "filePatterns": ["*.md", "src/*.cs"] },
+				{ "name": "Globstar", "filePatterns": ["**/*.cs", " README.md "] }
+			]
+			""");
+
+		Manage(Import, () =>
+		{
+			Answer(path, "y");
+			PressAnyKey();
+		});
+
+		Assert.IsNull(AppDataBatchManager.LoadBatch("Folders"));
+		StringAssert.Contains(Output, "Skipping invalid batch: Folders (pattern 'src/*.cs'");
+		Assert.AreSequenceEqual(["*.cs", "README.md"], AppDataBatchManager.LoadBatch("Globstar")!.FilePatterns);
+		StringAssert.Contains(Output, "Imported: 1");
 		StringAssert.Contains(Output, "Errors: 1");
 	}
 
