@@ -189,6 +189,36 @@ public class CommandLineHandlerTests
 		Assert.AreSequenceEqual(["StartInteractiveMode"], _applicationService.Calls);
 	}
 
+	/// <summary>
+	/// A partial command exits 1 with a message naming what is missing, and never opens the
+	/// interactive menu, which would ignore the arguments and crash where stdin is not a terminal
+	/// (ktsu-dev/BlastMerge#84).
+	/// </summary>
+	[TestMethod]
+	[DataRow(new[] { "-b", "Config Files" }, "needs a directory", DisplayName = "batch without a directory")]
+	[DataRow(new[] { "--batch", "Config Files" }, "needs a directory", DisplayName = "long batch without a directory")]
+	[DataRow(new[] { "some-directory" }, "needs a filename or a batch", DisplayName = "directory without a filename or batch")]
+	public void ProcessCommandLineArguments_WithPartialCommand_ReportsUsageErrorWithoutInteractiveMode(string[] args, string expectedMessage)
+	{
+		TextWriter originalError = Console.Error;
+		using StringWriter capturedError = new();
+		Console.SetError(capturedError);
+		int exitCode;
+		try
+		{
+			(exitCode, _) = Run(args);
+		}
+		finally
+		{
+			Console.SetError(originalError);
+		}
+
+		string error = capturedError.ToString();
+		Assert.AreEqual(1, exitCode, error);
+		Assert.IsEmpty(_applicationService.Calls);
+		Assert.IsTrue(error.Contains(expectedMessage, StringComparison.Ordinal), error);
+	}
+
 	[TestMethod]
 	public void ProcessCommandLineArguments_WithUnrecognisedOption_ReportsFailure()
 	{
